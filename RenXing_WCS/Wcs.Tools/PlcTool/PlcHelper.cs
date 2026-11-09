@@ -70,8 +70,9 @@ namespace Wcs.PlcTool;
             }
             catch (Exception ex)
             {
-                Console.WriteLine("PLC 客户端初始化失败：{0}", ex);
-                _logger.Error(ex.Message);
+                _simulation?.Dispose();
+                _logger.LogCritical(ex, "PLC 客户端初始化失败，停止初始化以避免使用未就绪的模拟器或 Redis 客户端。");
+                throw;
             }
         }
 

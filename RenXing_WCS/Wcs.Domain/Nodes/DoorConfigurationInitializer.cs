@@ -13,7 +13,7 @@ using Wcs.Processes.ProcessTemplates;
 
 namespace Wcs.Nodes;
 
-/// <summary>只补齐配置门及缺失流程；不修改已有业务步骤，不删除停用门或历史记录。</summary>
+/// <summary>补齐配置门及缺失流程，修正膜料柜门的历史重名标签；不删除停用门或历史记录。</summary>
 public class DoorConfigurationInitializer : ITransientDependency
 {
     private readonly DoorConfiguration _doors;
@@ -64,6 +64,29 @@ public class DoorConfigurationInitializer : ITransientDependency
                 nodes.Add(node);
             }
 
+            // 旧版本将 11、12 组相同尾号映射为同一标签；只修正膜料门的旧默认值，保留现场自定义配置。
+            if (code.StartsWith("11", StringComparison.Ordinal))
+            {
+                string oldCommand = $"Plc1.Door{DoorConfiguration.Number(code)}_Cmd";
+                string oldResponse = $"Plc1.Door{DoorConfiguration.Number(code)}_Response";
+                if (node.CmdTagName == oldCommand || node.ResponseTagName == oldResponse)
+                {
+                    if (node.NodeState != EnumDispatchNodeState.Idle)
+                        throw new InvalidOperationException($"柜门 {code} 正在使用历史重复标签，请先处理活动任务再重启。");
+                    if (node.CmdTagName == oldCommand) node.CmdTagName = $"Plc1.{DoorConfiguration.CommandTag(code)}";
+                    if (node.ResponseTagName == oldResponse) node.ResponseTagName = $"Plc1.{DoorConfiguration.ResponseTag(code)}";
+                    await _nodes.UpdateAsync(node);
+                    var processIds = processes.Where(p => p.StartNodeCode == code || p.EndNodeCode == code)
+                        .Select(p => p.Id).ToHashSet();
+                    foreach (var condition in conditions.Where(c => processIds.Contains(c.ProcessId)))
+                    {
+                        if (condition.ConditionName != oldCommand && condition.ConditionName != oldResponse) continue;
+                        condition.ConditionName = condition.ConditionName == oldCommand ? node.CmdTagName : node.ResponseTagName;
+                        await _conditions.UpdateAsync(condition);
+                    }
+                }
+            }
+
             // 空库首次部署仍沿用已有基础数据初始化流程；基础节点就绪后才补柜门过程。
             if (!new[] { "13001", "15001", "18001" }.All(c => nodes.Any(n => n.NodeCode == c))) continue;
             foreach (bool inbound in new[] { true, false })
@@ -96,7 +119,8 @@ public class DoorConfigurationInitializer : ITransientDependency
                     template.Build();
                     sourceSteps = template.Details; sourceConditions = template.Preconditions; sourceResources = template.Resources;
                 }
-                string Remap(string value) => value?.Replace($"Door{DoorConfiguration.Number(peerDoor)}_", $"Door{DoorConfiguration.Number(code)}_")
+                string Remap(string value) => value?.Replace(DoorConfiguration.CommandTag(peerDoor), DoorConfiguration.CommandTag(code))
+                    .Replace(DoorConfiguration.ResponseTag(peerDoor), DoorConfiguration.ResponseTag(code))
                     .Replace(peerDoor, code);
                 var process = new DispatchProcess(processId, start, end);
                 await _processes.InsertAsync(process); processes.Add(process);

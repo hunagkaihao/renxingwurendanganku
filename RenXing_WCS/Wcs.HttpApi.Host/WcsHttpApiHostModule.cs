@@ -140,6 +140,8 @@ public class WcsHttpApiHostModule : AbpModule
 
     public override void OnApplicationInitialization(ApplicationInitializationContext context)
     {
+        // 启动阶段完成 PLC/模拟器初始化，异常直接阻止服务启动，避免后台任务使用半初始化客户端。
+        context.ServiceProvider.GetRequiredService<Wcs.PlcTool.PlcHelper>();
         var app = context.GetApplicationBuilder();
         var env = context.GetEnvironment();
         if (env.IsDevelopment())
