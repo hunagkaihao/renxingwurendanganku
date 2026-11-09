@@ -20,6 +20,21 @@
         </div>
       </section>
 
+      <section v-if="direction === 'in' && isAdmin" class="workflow-panel" aria-label="创建入库预约任务">
+        <h2>创建入库预约任务</h2>
+        <form class="workflow-form reservation-form" @submit.prevent="createReservation">
+          <label>完整实物条码<input v-model="reservation.materialBarcode" required autocomplete="off" :disabled="submitting || wmsOnly" placeholder="扫描或输入新预约的完整实物条码" /></label>
+          <label>基础物料编码<input v-model="reservation.materialCode" required :disabled="submitting || wmsOnly" placeholder="输入已维护的基础物料编码" /></label>
+          <label>物料创建时间<input v-model="reservationTime" type="datetime-local" step="1" required :disabled="submitting || wmsOnly" /></label>
+          <label>起始柜门（选填）<input v-model="reservation.startCellCode" :disabled="submitting || wmsOnly" placeholder="留空按物料类型自动分配" /></label>
+          <label>目标库位（选填）<input v-model="reservation.endCellCode" :disabled="submitting || wmsOnly" placeholder="留空按物料类型自动分配" /></label>
+          <button type="submit" :disabled="submitting || wmsOnly">{{ creatingReservation ? '正在创建…' : '创建入库预约' }}</button>
+        </form>
+        <p class="workflow-hint">创建人：{{ userName }}。物料名称、类型和有效期取自基础物料档案；预约成功后再扫码确认留样。</p>
+        <p v-if="reservationError" class="workflow-error" role="alert">{{ reservationError }}</p>
+        <p v-if="reservationNotice" class="workflow-notice" role="status">{{ reservationNotice }}</p>
+      </section>
+
       <section class="workflow-panel">
         <h2>{{ direction === 'in' ? '扫描已预约样品' : '选择取样样品' }}</h2>
         <form class="workflow-form" @submit.prevent="submit">
@@ -42,6 +57,7 @@
       <section class="workflow-panel" aria-label="任务清单">
         <header class="workflow-section-title"><h2>{{ operation }}任务</h2><button type="button" :disabled="loading" @click="refresh">{{ loading ? '刷新中…' : '刷新任务' }}</button></header>
         <p v-if="readError" class="workflow-error" role="alert">{{ readError }} 当前显示上次查询结果，设备操作暂不可用。</p>
+        <p v-if="refreshConfigError" class="workflow-hint" role="status">{{ refreshConfigError }}</p>
         <div v-if="tasks.length" class="workflow-table-scroll">
           <table><thead><tr><th>任务号</th><th>实物条码</th><th>状态</th><th>起点</th><th>终点</th><th>查看</th></tr></thead>
             <tbody><tr v-for="task in taskRows" :key="task.id" :class="{ 'workflow-selected': task.id === selectedTaskId }">
@@ -78,14 +94,34 @@
 
       <sample-cabinets v-if="wmsOnly" :operation="operation" />
       <section v-else class="workflow-panel" aria-label="实际柜门任务">
-        <header class="workflow-section-title"><h2>柜门任务</h2><span>已配置 {{ stations.length }} 个柜门</span></header>
+        <header class="workflow-section-title"><h2>柜门任务</h2><span>上层 10 个膜料盒窗口 · 下层 12 个样品瓶窗口</span></header>
         <p class="workflow-hint">选择柜门可查看关联任务，开门操作使用该任务的实际编号。</p>
         <p v-if="stationError" class="workflow-error" role="alert">{{ stationError }}</p>
-        <div class="workflow-stations"><button v-for="station in stations" :key="station.id" type="button"
-          :disabled="!taskForStation(station)" @click="selectTask(taskForStation(station))">
-          <strong>{{ station.cellName || station.cellCode }}</strong><span>{{ station.cellCode }}</span>
-          <small>{{ taskForStation(station) ? taskLabel(taskForStation(station)) : (station.runStatus === 'Enable' ? '当前无任务' : '暂不可用') }}</small>
-        </button></div>
+        <section v-for="group in stationWindowGroups" :key="group.key" class="workflow-station-layer" :class="'workflow-station-layer-' + group.key">
+          <header class="workflow-section-title"><h3>{{ group.title }}</h3><span>{{ group.windows.length }} 个窗口</span></header>
+          <div class="workflow-station-windows">
+            <button v-for="window in group.windows" :key="window.number" type="button"
+              :class="{ 'is-selected': window.station && taskForStation(window.station) && taskForStation(window.station).id === selectedTaskId }"
+              :title="window.station ? window.station.cellName : '未配置'"
+              :disabled="!window.station || !taskForStation(window.station)"
+              @click="window.station && selectTask(taskForStation(window.station))">
+              <span class="workflow-window-number">{{ window.number < 10 ? '0' + window.number : window.number }}</span>
+              <Icon :type="group.key === 'film' ? 'md-albums' : 'ios-flask-outline'" size="28" />
+              <strong>{{ group.key === 'film' ? '膜料盒' : '样品瓶' }} {{ window.number }}</strong>
+              <span>{{ window.station ? window.station.cellCode : '未配置' }}</span>
+              <small>{{ window.station ? (taskForStation(window.station) ? taskLabel(taskForStation(window.station)) : (window.station.runStatus === 'Enable' ? '当前无任务' : '暂不可用')) : '暂无柜门配置' }}</small>
+            </button>
+          </div>
+        </section>
+        <section v-if="otherStations.length" class="workflow-station-layer">
+          <header class="workflow-section-title"><h3>其他已配置柜门</h3><span>{{ otherStations.length }} 个</span></header>
+          <p class="workflow-hint">以下配置未纳入上层 10 窗、下层 12 窗布局，请核对实际设备配置。</p>
+          <div class="workflow-stations"><button v-for="station in otherStations" :key="station.id" type="button"
+            :disabled="!taskForStation(station)" @click="selectTask(taskForStation(station))">
+            <strong>{{ station.cellName || station.cellCode }}</strong><span>{{ station.cellCode }}</span>
+            <small>{{ taskForStation(station) ? taskLabel(taskForStation(station)) : (station.runStatus === 'Enable' ? '当前无任务' : '暂不可用') }}</small>
+          </button></div>
+        </section>
       </section>
     </main>
   </div>
@@ -99,9 +135,11 @@ import AbpBase from '../../lib/abpbase';
 import Util from '../../lib/util';
 import AppConsts from '../../lib/appconst';
 import SampleCabinets from './stockin/sample-cabinets.vue';
+import { isTerminalAdmin } from '../../lib/terminal-registration';
 import { SampleDirection, SampleTask, SampleCell, sampleBarcode, sampleTaskMatches, sampleTaskEnded,
   sampleTaskStep, sampleTaskLabel, readSampleTasks, readSampleTaskHistory, readSampleStations, readSampleInventory,
-  dispatchSampleIn, dispatchSampleOut, authorizeSampleDoor, sampleWorkflowError } from '../../lib/sample-workflow';
+  dispatchSampleIn, dispatchSampleOut, authorizeSampleDoor, sampleWorkflowError, readRetentionRefreshInterval, readSamplingRefreshInterval,
+  SampleReservation, createSampleReservation } from '../../lib/sample-workflow';
 
 /** 四个终端路由共用真实 WMS 流程，避免旧接口、柜门编号及进度逻辑分叉。 */
 @Component({ components: { SampleCabinets } })
@@ -112,6 +150,16 @@ export default class SampleWorkflow extends AbpBase {
   wmsOnly = AppConsts.wmsOnly;
   /** 原样保存扫码输入，仅提交时去除前后空白。 */
   barcode = '';
+  /** 管理员预约表单，独立于扫码输入，避免查询或扫码覆盖正在填写的内容。 */
+  reservation: SampleReservation = { materialBarcode: '', materialCode: '', materialCreateTime: '', startCellCode: '', endCellCode: '' };
+  /** datetime-local 输入保留本地时间，不转换成 UTC。 */
+  reservationTime = '';
+  /** 预约创建状态，与其他业务写请求共用 submitting 互斥。 */
+  creatingReservation = false;
+  /** 预约创建错误，不与扫码下发错误混淆。 */
+  reservationError = '';
+  /** 预约已受理提示，查询失败时仍保留成功结果。 */
+  reservationNotice = '';
   /** 可选出库库位编码，与条码同时填写时由服务端核对。 */
   cellCode = '';
   /** 当前方向的任务，包含近期已完成任务供核对。 */
@@ -158,6 +206,12 @@ export default class SampleWorkflow extends AbpBase {
   private cancellation: CancelTokenSource | null = null;
   /** 递归定时器，只在上轮查询完成后启动。 */
   private pollTimer: any = null;
+  /** 留样任务刷新间隔，单位毫秒；读取配置前或失败时默认 60 秒。 */
+  retentionRefreshInterval = 60000;
+  /** 取样任务刷新间隔，单位毫秒；读取配置前或失败时默认 60 秒。 */
+  samplingRefreshInterval = 60000;
+  /** 配置读取失败时告知用户当前使用默认间隔。 */
+  refreshConfigError = '';
   /** 合并重复任务查询；写操作完成后会等待旧查询并重新读取。 */
   private taskRequest: Promise<void> | null = null;
   /** 库存请求序号，防止较慢的旧查询覆盖新的查询结果。 */
@@ -165,6 +219,8 @@ export default class SampleWorkflow extends AbpBase {
 
   /** 当前操作名称。 */
   get operation() { return this.direction === 'in' ? '留样' : '取样'; }
+  /** 仅当前会话具有 admin 角色时展示预约入口，后端独立验证角色。 */
+  get isAdmin() { return isTerminalAdmin(this.$store.state.session.user); }
   /** 已登录会话的可读账号。 */
   get userName() { return this.$store.state.session.user ? this.$store.state.session.user.userName : ''; }
   /** 仅从实际任务集合取得当前任务。 */
@@ -202,6 +258,33 @@ export default class SampleWorkflow extends AbpBase {
   }
   /** 模板使用的状态文案。 */
   taskLabel(task: SampleTask) { return sampleTaskLabel(task); }
+  /** 按现有名称区分膜料盒和样品瓶，兼容现场 110xx 膜料、120xx 样品瓶编码；展示编号不参与设备指令。 */
+  get stationWindowGroups() {
+    const film = this.stations.filter(station => /薄膜|膜料/.test(station.cellName || '') || /^110\d+$/.test(station.cellCode));
+    const bottle = this.stations.filter(station => film.indexOf(station) < 0 &&
+      (/树脂|样品瓶/.test(station.cellName || '') || /^120\d+$/.test(station.cellCode)));
+    return [
+      { key: 'film', title: '上层 · 膜料盒窗口', count: 10, stations: film },
+      { key: 'bottle', title: '下层 · 样品瓶窗口', count: 12, stations: bottle }
+    ].map(group => {
+      const sorted = group.stations.slice().sort((a, b) =>
+        a.cellCode.localeCompare(b.cellCode, undefined, { numeric: true }) || a.id - b.id);
+      return { key: group.key, title: group.title, windows: Array.from({ length: group.count }, (_, index) => ({
+        number: index + 1, station: sorted.find(station => {
+          // 优先使用现有门牌尾号；缺号保留空窗，不将后续柜门前移，兼容现场 120008 编码。
+          const nameNumber = (station.cellName || '').match(/(\d+)\s*$/);
+          const number = nameNumber ? Number(nameNumber[1]) : Number(station.cellCode.slice(3));
+          return number === index + 1;
+        }) || null
+      })) };
+    });
+  }
+  /** 额外或无法分类的柜门保留查看入口，避免布局调整隐藏真实活动任务。 */
+  get otherStations() {
+    const mapped = this.stationWindowGroups.reduce((ids: number[], group) => ids.concat(
+      group.windows.filter(window => !!window.station).map(window => window.station!.id)), []);
+    return this.stations.filter(station => mapped.indexOf(station.id) < 0);
+  }
   /** 选择任务只切换查看对象，不发送设备指令。 */
   selectTask(task: SampleTask | null) { if (task) this.selectedTaskId = task.id; }
   /** 柜门只关联当前方向的活动任务，不从视觉序号生成编码。 */
@@ -260,10 +343,46 @@ export default class SampleWorkflow extends AbpBase {
   /** 每次查询完成后再安排下一次，保持单次任务轮询。 */
   async poll() {
     await this.loadTasks();
-    if (this.alive) this.pollTimer = setTimeout(() => this.poll(), 2000);
+    if (this.alive) this.pollTimer = setTimeout(() => this.poll(), this.direction === 'in' ? this.retentionRefreshInterval : this.samplingRefreshInterval);
+  }
+  /** 按留样或取样方向读取服务端间隔；失败使用默认值，离开页面后不再启动轮询。 */
+  async startPolling() {
+    try {
+      const interval = await (this.direction === 'in'
+        ? readRetentionRefreshInterval(this.cancellation!.token)
+        : readSamplingRefreshInterval(this.cancellation!.token));
+      if (!this.alive) return;
+      if (this.direction === 'in') this.retentionRefreshInterval = interval;
+      else this.samplingRefreshInterval = interval;
+    } catch (error) {
+      if (!this.alive || axios.isCancel(error)) return;
+      this.refreshConfigError = '刷新间隔配置读取失败，暂按默认 60 秒刷新。';
+    }
+    if (this.alive) this.poll();
   }
   /** 手动刷新保留用户所选任务，不把查询失败当作身份失效。 */
   async refresh() { await Promise.all([this.loadTasks(true), this.loadStations()]); }
+  /** 管理员创建预约后选中真实任务并回填扫码条码，不自动下发设备。 */
+  async createReservation() {
+    if (!this.isAdmin || this.direction !== 'in' || this.wmsOnly || this.submitting || !this.alive) return;
+    this.submitting = true; this.creatingReservation = true;
+    this.reservationError = ''; this.reservationNotice = '';
+    try {
+      const time = this.reservationTime.replace('T', ' ');
+      const task = await createSampleReservation({ ...this.reservation,
+        materialCreateTime: time.length === 16 ? time + ':00' : time }, this.cancellation!.token);
+      if (!this.alive) return;
+      this.barcode = task.materialBarcode; this.selectedTaskId = task.id;
+      this.awaitingBarcode = task.materialBarcode; this.actionError = ''; this.notice = '';
+      this.reservationNotice = '入库预约已创建，任务号：' + task.id + '。请扫码确认留样。';
+      this.reservation.materialBarcode = '';
+      await this.loadTasks(true);
+    } catch (error) {
+      if (this.alive && !axios.isCancel(error)) this.reservationError = sampleWorkflowError(error);
+    } finally {
+      if (this.alive) { this.submitting = false; this.creatingReservation = false; }
+    }
+  }
   /** 选择已有预约后使用相同的完整条码扫码流程下发。 */
   async dispatchReservation() {
     if (!this.selectedTask) return;
@@ -343,7 +462,11 @@ export default class SampleWorkflow extends AbpBase {
   /** 注册可取消查询并启动顺序轮询。 */
   created() {
     this.alive = true; this.cancellation = axios.CancelToken.source();
-    this.poll(); this.loadStations();
+    const now = new Date();
+    const pad = (value: number) => ('0' + value).slice(-2);
+    this.reservationTime = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()) +
+      'T' + pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds());
+    this.startPolling(); this.loadStations();
     if (this.direction === 'out') this.loadInventory();
   }
   /** 取消迟到响应及定时器，避免离开页面后继续轮询或改变任务展示。 */
@@ -366,6 +489,12 @@ export default class SampleWorkflow extends AbpBase {
 .workflow-panel { padding: 20px 24px; border: 1px solid #aab9cc; border-radius: 16px; background: #f7f9fc; min-width: 0; }
 .workflow-panel h2 { margin-bottom: 12px; font-size: 20px; }.workflow-section-title { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .workflow-form { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 16px; }.workflow-form label { display: grid; gap: 7px; flex: 1 1 260px; }
+/* 桌面端五个输入框与创建按钮同排，按钮紧跟目标库位并与输入框底部对齐。 */
+@media (min-width: 1100px) {
+  .reservation-form { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) auto; }
+  .reservation-form label, .reservation-form input { min-width: 0; }
+  .reservation-form button { min-height: 46px; white-space: nowrap; }
+}
 input { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid #8ca3be; border-radius: 8px; font: inherit; color: #243c58; background: white; }
 button { min-height: 44px; padding: 9px 17px; border: 1px solid #7396c2; border-radius: 8px; font: inherit; background: #e3edf9; color: #214c83; cursor: pointer; touch-action: manipulation; }
 button[type='submit'] { background: #2465b2; color: white; }button:disabled { cursor: default; opacity: .55; }button:focus, input:focus { outline: 3px solid #98b9e7; outline-offset: 2px; }
@@ -376,5 +505,17 @@ button[type='submit'] { background: #2465b2; color: white; }button:disabled { cu
 .workflow-selected { background: #e2edf9; }.workflow-task-actions { margin-top: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; overflow-wrap: anywhere; }
 .workflow-pagination { display: flex; justify-content: flex-end; align-items: center; gap: 14px; margin-top: 12px; }
 .workflow-stations { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 16px; }.workflow-stations button { min-height: 116px; display: grid; align-content: center; gap: 5px; }
+/* 对应一体机上下两层窗口，窄屏横向滚动保持物理排布。 */
+.workflow-station-layer { margin-top: 18px; padding: 16px; border: 1px solid #c6d4e6; border-radius: 12px; background: #eef3fa; }
+.workflow-station-layer h3 { font-size: 17px; }
+.workflow-station-windows { display: grid; gap: 10px; margin-top: 14px; overflow-x: auto; padding: 3px; }
+.workflow-station-layer-film .workflow-station-windows { grid-template-columns: repeat(10, minmax(105px, 1fr)); }
+.workflow-station-layer-bottle { background: #f0f6f3; border-color: #c3d9d0; }
+.workflow-station-layer-bottle .workflow-station-windows { grid-template-columns: repeat(12, minmax(90px, 1fr)); }
+.workflow-station-windows button { min-width: 0; min-height: 156px; padding: 10px 5px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
+.workflow-station-windows button strong, .workflow-station-windows button small { white-space: nowrap; }
+.workflow-station-layer-bottle button { background: #e0eee7; color: #28675d; border-color: #8bad9f; }
+.workflow-station-windows .workflow-window-number { align-self: flex-start; margin-left: 5px; font-size: 12px; }
+.workflow-station-windows button.is-selected { border-color: #2465b2; box-shadow: 0 0 0 2px #2465b2; }
 @media (max-width: 650px) { .workflow-header { padding: 12px 16px; }.workflow-content { padding: 12px; }.workflow-panel { padding: 16px; }.workflow-form button { width: 100%; } }
 </style>

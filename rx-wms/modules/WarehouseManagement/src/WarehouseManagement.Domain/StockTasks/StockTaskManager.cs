@@ -179,6 +179,23 @@ namespace WarehouseManagement.StockTasks
                 throw new UserFriendlyException(message: "任务不存在");
             if(entity.TaskStatus == TaskStatus.WaitingExecute)
             {
+                // 未下发的入库预约取消后释放独占的预留点位，避免空闲柜门、货架一直被锁定。
+                if (entity.TaskTypeCode == TaskType.NPFullStockIn)
+                {
+                    foreach (var cellId in new[] { entity.StartCellId, entity.EndCellId ?? 0 }.Distinct())
+                    {
+                        if (cellId <= 0) continue;
+                        var cell = await _cellManager.GetByIdAsync(cellId);
+                        var otherTasks = await _stockTaskRepository.GetListAsync(task => task.Id != entity.Id &&
+                            task.TaskStatus != TaskStatus.Complete && task.TaskStatus != TaskStatus.Cancel &&
+                            task.TaskStatus != TaskStatus.ExceptionComplete &&
+                            (task.StartCellId == cellId || task.EndCellId == cellId));
+                        if (cell != null && cell.RunStatus == CellRunStatus.Selected &&
+                            cell.CellStatus == CellStatus.Nohave && string.IsNullOrWhiteSpace(cell.MaterialCode) &&
+                            otherTasks.Count == 0)
+                            await _cellManager.SetAsEnableAsync(cellId);
+                    }
+                }
                 //await _stockTaskRepository.DeleteAsync(stockTaskId);
                 //return null;
                 entity.SetAsCancel();
@@ -535,7 +552,21 @@ namespace WarehouseManagement.StockTasks
                         if (stockTask.TaskTypeCode == TaskType.NPFullStockIn)
                         {
                             endCell.EnsureCanStockIn();
-                            if (endCell.CellType != CellType.Cell || endCell.RunStatus != CellRunStatus.Enable ||
+                            startCell.EnsureCanStockIn();
+                            if (startCell.CellType != CellType.Station || startCell.CellStatus != CellStatus.Nohave ||
+                                (startCell.RunStatus != CellRunStatus.Enable && startCell.RunStatus != CellRunStatus.Selected))
+                                throw new UserFriendlyException("预约起始柜门当前不可用，无法下发任务");
+                            // 预约创建时已预留终点，允许当前任务继续使用，禁止占用其他活动任务的点位。
+                            var conflictingTasks = await _stockTaskRepository.GetListAsync(task =>
+                                task.Id != stockTask.Id &&
+                                task.TaskStatus != TaskStatus.Complete && task.TaskStatus != TaskStatus.Cancel &&
+                                task.TaskStatus != TaskStatus.ExceptionComplete &&
+                                (task.StartCellId == endCell.Id || task.EndCellId == endCell.Id ||
+                                 task.StartCellId == startCell.Id || task.EndCellId == startCell.Id));
+                            if (conflictingTasks.Count > 0)
+                                throw new UserFriendlyException("预约点位已被其他任务占用，无法下发任务");
+                            if (endCell.CellType != CellType.Cell ||
+                                (endCell.RunStatus != CellRunStatus.Enable && endCell.RunStatus != CellRunStatus.Selected) ||
                                 endCell.CellStatus != CellStatus.Nohave)
                             {
                                 throw new UserFriendlyException("目标库位不是可用的空闲货架库位");

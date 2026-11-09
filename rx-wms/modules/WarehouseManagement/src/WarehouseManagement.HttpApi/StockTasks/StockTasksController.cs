@@ -1,5 +1,7 @@
 ﻿using Lion.AbpPro.Extension.Customs.Dtos;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Configuration;
 using Swashbuckle.AspNetCore.Annotations;
 using System;
 using System.Collections.Generic;
@@ -7,6 +9,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Volo.Abp.Application.Dtos;
+using Volo.Abp.Authorization;
 using WarehouseManagement.StockTasks.Dto;
 using WarehouseManagement.WcsTasks.Dto;
 
@@ -17,10 +20,46 @@ namespace WarehouseManagement.StockTasks
     {
         private readonly IStockTaskAppService _stockTaskAppService;
 
-        public StockTasksController(IStockTaskAppService stockTaskAppService)
+        /// <summary>终端刷新配置来源，支持读取当前应用配置值。</summary>
+        private readonly IConfiguration _configuration;
+
+        public StockTasksController(IStockTaskAppService stockTaskAppService, IConfiguration configuration)
         {
             _stockTaskAppService = stockTaskAppService;
+            _configuration = configuration;
         }
+
+        /// <summary>获取留样任务自动刷新间隔，单位秒；允许 1～86400 秒，缺失或无效时返回 60 秒。</summary>
+        [HttpGet("retentionRefreshInterval")]
+        [SwaggerOperation(summary: "获取留样任务刷新间隔（秒）", Tags = new[] { "StockTasks" })]
+        public int GetRetentionRefreshInterval()
+        {
+            return int.TryParse(_configuration["Terminal:RetentionTaskRefreshSeconds"], out var seconds)
+                && seconds >= 1 && seconds <= 86400 ? seconds : 60;
+        }
+        /// <summary>获取取样任务自动刷新间隔，单位秒；允许 1～86400 秒，缺失或无效时返回 60 秒。</summary>
+        [HttpGet("samplingRefreshInterval")]
+        [SwaggerOperation(summary: "获取取样任务刷新间隔（秒）", Tags = new[] { "StockTasks" })]
+        public int GetSamplingRefreshInterval()
+        {
+            return int.TryParse(_configuration["Terminal:SamplingTaskRefreshSeconds"], out var seconds)
+                && seconds >= 1 && seconds <= 86400 ? seconds : 60;
+        }
+
+        /// <summary>一体机管理员创建入库预约，创建人取当前登录账号，复用现有物料校验和点位分配。</summary>
+        [Authorize]
+        [HttpPost("terminalReservation")]
+        [SwaggerOperation(summary: "管理员创建入库预约", Tags = new[] { "StockTasks" })]
+        public async Task<StockTaskDto> CreateTerminalReservationAsync(CreateStockInTaskDto input)
+        {
+            // 沿用 ABP 会话角色判断，与终端人员注册及应用配置保持一致。
+            // ASP.NET IsInRole 使用 ClaimsIdentity.RoleClaimType，可能与 ABP 的角色声明类型不同。
+            if (!CurrentUser.IsAuthenticated || !CurrentUser.IsInRole("admin"))
+                throw new AbpAuthorizationException("请使用具有 admin 角色的管理员账号创建入库预约。");
+            input.CreatorUserCode = CurrentUser.UserName;
+            return await _stockTaskAppService.CreateWCSIn(input);
+        }
+
         [HttpPost("delete")]
         [SwaggerOperation(summary: "删除任务", Tags = new[] { "StockTasks" })]
         public async Task DeleteAsync(IdIntInput input)

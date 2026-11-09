@@ -115,6 +115,13 @@ AGV:
   CTUOutTaskType: CTUStockOut # CTU 出库任务类型
 
 # 库位分配规则配置；当前 Enable 为 false，表示不使用该配置。
+# 一体机留样页面配置。
+Terminal:
+  # 留样任务自动刷新间隔，单位秒，范围 1～86400；缺失或无效时使用 60 秒。
+  RetentionTaskRefreshSeconds: 60
+  # 取样任务自动刷新间隔，单位秒，范围 1～86400；缺失或无效时使用 60 秒。
+  SamplingTaskRefreshSeconds: 60
+
 # 一体机登录：ServiceUrl 是 WMS 访问 ClientApi 的地址；分机部署时填写一体机局域网地址。
 # 账号、人脸编号、指静脉编号的关联维护在数据库 UserBiometricBinding 表。
 BiometricLogin:

@@ -444,15 +444,48 @@ namespace WarehouseManagement.StockTasks
                 materialBoxObj = await _materialBoxRepository.InsertAsync(materialBoxObj, true);
             }
 
-            // 设置任务类型
-            // 创建入库任务
-            var stockTask = await _stockTaskManagement.CreateWCSIn(TaskType.NPFullStockIn.ToString(), materialBoxObj);
-            if (targetCell != null)
+            // 起点允许按主键或编码指定，缺省时按实物物料类型匹配空闲柜门。
+            Cell startCell = null;
+            if (input.StartCellId > 0)
             {
-                stockTask.EndCellId = targetCell.Id;
-                stockTask.EndCellCode = targetCell.CellCode;
-                stockTask = await _stockTaskRepository.UpdateAsync(stockTask, true);
+                startCell = await _cellRepository.FindByIdAsync(input.StartCellId);
+                if (startCell == null) throw new UserFriendlyException("起始柜门不存在");
             }
+            if (!string.IsNullOrWhiteSpace(input.StartCellCode))
+            {
+                var startByCode = await _cellRepository.FindByCodeAsync(input.StartCellCode.Trim());
+                if (startByCode == null) throw new UserFriendlyException("起始柜门不存在");
+                if (startCell != null && startCell.Id != startByCode.Id)
+                    throw new UserFriendlyException("起始柜门主键与编码不一致");
+                startCell = startByCode;
+            }
+            var reservationModel = materialBoxObj.CellModel?.Trim();
+            if (string.IsNullOrWhiteSpace(reservationModel))
+                throw new UserFriendlyException("物料未设置物料类型，无法分配库位");
+            startCell ??= await _cellManager.GetEmptyStation(1, reservationModel);
+            targetCell ??= await _cellManager.GetEmptyCell(1, reservationModel);
+            if (startCell == null) throw new UserFriendlyException("没有匹配物料类型的空闲柜门");
+            if (targetCell == null) throw new UserFriendlyException("没有匹配物料类型的空闲货架库位");
+            startCell.EnsureCanStockIn();
+            targetCell.EnsureCanStockIn();
+            if (startCell.CellType != CellType.Station || startCell.RunStatus != CellRunStatus.Enable ||
+                startCell.CellStatus != CellStatus.Nohave ||
+                !string.Equals(startCell.CellModel?.Trim(), reservationModel, StringComparison.Ordinal))
+                throw new UserFriendlyException("起始柜门不是匹配物料类型的可用空闲柜门");
+            if (targetCell.CellType != CellType.Cell || targetCell.RunStatus != CellRunStatus.Enable ||
+                targetCell.CellStatus != CellStatus.Nohave ||
+                !string.Equals(targetCell.CellModel?.Trim(), reservationModel, StringComparison.Ordinal))
+                throw new UserFriendlyException("目标库位不是匹配物料类型的可用空闲货架库位");
+
+            // 预约只预留点位，不下发设备指令，仍等待现场扫码执行。
+            var stockTask = await _stockTaskManagement.CreateWCSIn(TaskType.NPFullStockIn.ToString(), materialBoxObj);
+            stockTask.StartCellId = startCell.Id;
+            stockTask.StartCellCode = startCell.CellCode;
+            stockTask.EndCellId = targetCell.Id;
+            stockTask.EndCellCode = targetCell.CellCode;
+            await _cellManager.SetSelectedAsync(startCell.Id);
+            await _cellManager.SetSelectedAsync(targetCell.Id);
+            stockTask = await _stockTaskRepository.UpdateAsync(stockTask, true);
             
             // 放回结果给前端
             var result = base.ObjectMapper.Map<StockTask, StockTaskDto>(stockTask);

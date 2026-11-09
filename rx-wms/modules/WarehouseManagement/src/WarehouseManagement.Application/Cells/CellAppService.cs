@@ -18,7 +18,7 @@ using System.Linq;
 
 namespace WarehouseManagement.Cells
 {
-    [Authorize(WarehouseManagementPermissions.CellManagement.Default)]
+    /*[Authorize(WarehouseManagementPermissions.CellManagement.Default)]*/
     public class CellAppService : WarehouseManagementAppService,
          ICellAppService //implement the ICellAppService
     {

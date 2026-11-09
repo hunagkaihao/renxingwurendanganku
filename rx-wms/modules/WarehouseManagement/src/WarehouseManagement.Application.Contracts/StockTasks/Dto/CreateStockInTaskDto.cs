@@ -32,7 +32,7 @@ namespace WarehouseManagement.StockTasks.Dto
         public string MaterialCreateTime { get; set; }
 
         /// <summary>
-        /// 入库任务起始点位主键；供一体机或外部系统指定物料进入系统的位置。
+        /// 入库起始柜门主键；与编码均未指定时，预约创建阶段按物料类型分配空闲柜门。
         /// </summary>
         public int StartCellId { get; set; }
 
@@ -42,7 +42,7 @@ namespace WarehouseManagement.StockTasks.Dto
         public string StartCellCode { get; set; }
 
         /// <summary>
-        /// 指定目标库位的主键；未指定时由后续流程分配。
+        /// 指定目标库位的主键；与编码均未指定时，预约创建阶段按物料类型分配并预留空闲货架库位。
         /// </summary>
         public int EndCellId { get; set; }
 
