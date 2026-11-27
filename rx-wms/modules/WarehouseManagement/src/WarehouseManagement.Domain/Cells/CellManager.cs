@@ -515,8 +515,10 @@ namespace WarehouseManagement.Cells
                                                                    f.RunStatus == CellRunStatus.Enable & 
                                                                    f.CellModel == cellModel & 
                                                                    f.CellType == CellType.Station);
-            // 低层优先  通道优先
-            return cellList.OrderBy(s => s.Cell_y).ThenBy(s => s.Cell_x).FirstOrDefault();
+            // 保留现有分配优先级，只在 WCS 已定义的实体门中选择。
+            return cellList.Where(s => WcsDoorLayout.Contains(s.CellCode))
+                .OrderBy(s => s.Cell_y).ThenBy(s => s.Cell_x).ThenBy(s => s.CellCode, StringComparer.Ordinal)
+                .FirstOrDefault();
         }
 
         /// <summary>

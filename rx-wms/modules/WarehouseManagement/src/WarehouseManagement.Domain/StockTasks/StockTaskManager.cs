@@ -419,6 +419,8 @@ namespace WarehouseManagement.StockTasks
                 {
                     throw new UserFriendlyException("物料已在库，不能重复入库");
                 }
+                if (!WcsDoorLayout.Contains(boundCell.CellCode))
+                    throw new UserFriendlyException("物料绑定的柜门不在 WCS 实体窗口 12001–12022 范围内");
             }
 
             // 更新聚合的并发戳后再判断活动任务，防止同条码并发回库分别创建任务。
@@ -583,6 +585,10 @@ namespace WarehouseManagement.StockTasks
 
                         stockTask.EndCellCode = endCell.CellCode;
                     }
+
+                    if ((startCell.CellType == CellType.Station && !WcsDoorLayout.Contains(startCell.CellCode)) ||
+                        (endCell.CellType == CellType.Station && !WcsDoorLayout.Contains(endCell.CellCode)))
+                        throw new UserFriendlyException("任务柜门不在 WCS 实体窗口 12001–12022 范围内，无法下发任务");
 
                     stockTask.TaskStatus = TaskStatus.OrderCatched;
                     stockTask.TaskBeginTime = DateTime.Now.ToString();

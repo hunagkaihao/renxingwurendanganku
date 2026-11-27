@@ -468,7 +468,8 @@ namespace WarehouseManagement.StockTasks
             if (targetCell == null) throw new UserFriendlyException("没有匹配物料类型的空闲货架库位");
             startCell.EnsureCanStockIn();
             targetCell.EnsureCanStockIn();
-            if (startCell.CellType != CellType.Station || startCell.RunStatus != CellRunStatus.Enable ||
+            if (startCell.CellType != CellType.Station || !WcsDoorLayout.Contains(startCell.CellCode) ||
+                startCell.RunStatus != CellRunStatus.Enable ||
                 startCell.CellStatus != CellStatus.Nohave ||
                 !string.Equals(startCell.CellModel?.Trim(), reservationModel, StringComparison.Ordinal))
                 throw new UserFriendlyException("起始柜门不是匹配物料类型的可用空闲柜门");

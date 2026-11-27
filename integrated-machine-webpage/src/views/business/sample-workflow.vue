@@ -92,30 +92,12 @@
           <span>第 {{ inventoryPage }} 页</span><button type="button" :disabled="inventoryPage * 10 >= inventoryTotal || inventoryLoading" @click="changeInventoryPage(1)">下一页</button></div>
       </section>
 
-      <sample-cabinets v-if="wmsOnly" :operation="operation" />
-      <section v-else class="workflow-panel" aria-label="实际柜门任务">
-        <header class="workflow-section-title"><h2>柜门任务</h2><span>上层 10 个膜料盒窗口 · 下层 12 个样品瓶窗口</span></header>
-        <p class="workflow-hint">选择柜门可查看关联任务，开门操作使用该任务的实际编号。</p>
+      <section class="workflow-panel" aria-label="柜门任务">
         <p v-if="stationError" class="workflow-error" role="alert">{{ stationError }}</p>
-        <section v-for="group in stationWindowGroups" :key="group.key" class="workflow-station-layer" :class="'workflow-station-layer-' + group.key">
-          <header class="workflow-section-title"><h3>{{ group.title }}</h3><span>{{ group.windows.length }} 个窗口</span></header>
-          <div class="workflow-station-windows">
-            <button v-for="window in group.windows" :key="window.number" type="button"
-              :class="{ 'is-selected': window.station && taskForStation(window.station) && taskForStation(window.station).id === selectedTaskId }"
-              :title="window.station ? window.station.cellName : '未配置'"
-              :disabled="!window.station || !taskForStation(window.station)"
-              @click="window.station && selectTask(taskForStation(window.station))">
-              <span class="workflow-window-number">{{ window.number < 10 ? '0' + window.number : window.number }}</span>
-              <Icon :type="group.key === 'film' ? 'md-albums' : 'ios-flask-outline'" size="28" />
-              <strong>{{ group.key === 'film' ? '膜料盒' : '样品瓶' }} {{ window.number }}</strong>
-              <span>{{ window.station ? window.station.cellCode : '未配置' }}</span>
-              <small>{{ window.station ? (taskForStation(window.station) ? taskLabel(taskForStation(window.station)) : (window.station.runStatus === 'Enable' ? '当前无任务' : '暂不可用')) : '暂无柜门配置' }}</small>
-            </button>
-          </div>
-        </section>
-        <section v-if="otherStations.length" class="workflow-station-layer">
+        <sample-cabinets :operation="operation" :rows="stationWindowRows" :read-only="wmsOnly"
+          :selected-task-id="selectedTaskId" :task-for-station="taskForStation" @select-task="selectTask" />
+        <section v-if="!wmsOnly && otherStations.length" class="workflow-station-layer">
           <header class="workflow-section-title"><h3>其他已配置柜门</h3><span>{{ otherStations.length }} 个</span></header>
-          <p class="workflow-hint">以下配置未纳入上层 10 窗、下层 12 窗布局，请核对实际设备配置。</p>
           <div class="workflow-stations"><button v-for="station in otherStations" :key="station.id" type="button"
             :disabled="!taskForStation(station)" @click="selectTask(taskForStation(station))">
             <strong>{{ station.cellName || station.cellCode }}</strong><span>{{ station.cellCode }}</span>
@@ -139,7 +121,7 @@ import { isTerminalAdmin } from '../../lib/terminal-registration';
 import { SampleDirection, SampleTask, SampleCell, sampleBarcode, sampleTaskMatches, sampleTaskEnded,
   sampleTaskStep, sampleTaskLabel, readSampleTasks, readSampleTaskHistory, readSampleStations, readSampleInventory,
   dispatchSampleIn, dispatchSampleOut, authorizeSampleDoor, sampleWorkflowError, readRetentionRefreshInterval, readSamplingRefreshInterval,
-  SampleReservation, createSampleReservation } from '../../lib/sample-workflow';
+  SampleReservation, createSampleReservation, sampleWindowRows } from '../../lib/sample-workflow';
 
 /** 四个终端路由共用真实 WMS 流程，避免旧接口、柜门编号及进度逻辑分叉。 */
 @Component({ components: { SampleCabinets } })
@@ -258,32 +240,15 @@ export default class SampleWorkflow extends AbpBase {
   }
   /** 模板使用的状态文案。 */
   taskLabel(task: SampleTask) { return sampleTaskLabel(task); }
-  /** 按现有名称区分膜料盒和样品瓶，兼容现场 110xx 膜料、120xx 样品瓶编码；展示编号不参与设备指令。 */
-  get stationWindowGroups() {
-    const film = this.stations.filter(station => /薄膜|膜料/.test(station.cellName || '') || /^110\d+$/.test(station.cellCode));
-    const bottle = this.stations.filter(station => film.indexOf(station) < 0 &&
-      (/树脂|样品瓶/.test(station.cellName || '') || /^120\d+$/.test(station.cellCode)));
-    return [
-      { key: 'film', title: '上层 · 膜料盒窗口', count: 10, stations: film },
-      { key: 'bottle', title: '下层 · 样品瓶窗口', count: 12, stations: bottle }
-    ].map(group => {
-      const sorted = group.stations.slice().sort((a, b) =>
-        a.cellCode.localeCompare(b.cellCode, undefined, { numeric: true }) || a.id - b.id);
-      return { key: group.key, title: group.title, windows: Array.from({ length: group.count }, (_, index) => ({
-        number: index + 1, station: sorted.find(station => {
-          // 优先使用现有门牌尾号；缺号保留空窗，不将后续柜门前移，兼容现场 120008 编码。
-          const nameNumber = (station.cellName || '').match(/(\d+)\s*$/);
-          const number = nameNumber ? Number(nameNumber[1]) : Number(station.cellCode.slice(3));
-          return number === index + 1;
-        }) || null
-      })) };
-    });
+  /** 实体槽位与精确门号绑定，未配置的槽位依然展示。 */
+  get stationWindowRows() {
+    return sampleWindowRows(this.stations);
   }
   /** 额外或无法分类的柜门保留查看入口，避免布局调整隐藏真实活动任务。 */
   get otherStations() {
-    const mapped = this.stationWindowGroups.reduce((ids: number[], group) => ids.concat(
-      group.windows.filter(window => !!window.station).map(window => window.station!.id)), []);
-    return this.stations.filter(station => mapped.indexOf(station.id) < 0);
+    const mapped = new Set(this.stationWindowRows.reduce((codes: string[], row) =>
+      codes.concat(row.left.concat(row.right).map(window => window.code)), []));
+    return this.stations.filter(station => !mapped.has(station.cellCode));
   }
   /** 选择任务只切换查看对象，不发送设备指令。 */
   selectTask(task: SampleTask | null) { if (task) this.selectedTaskId = task.id; }
@@ -505,17 +470,7 @@ button[type='submit'] { background: #2465b2; color: white; }button:disabled { cu
 .workflow-selected { background: #e2edf9; }.workflow-task-actions { margin-top: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; overflow-wrap: anywhere; }
 .workflow-pagination { display: flex; justify-content: flex-end; align-items: center; gap: 14px; margin-top: 12px; }
 .workflow-stations { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 16px; }.workflow-stations button { min-height: 116px; display: grid; align-content: center; gap: 5px; }
-/* 对应一体机上下两层窗口，窄屏横向滚动保持物理排布。 */
 .workflow-station-layer { margin-top: 18px; padding: 16px; border: 1px solid #c6d4e6; border-radius: 12px; background: #eef3fa; }
 .workflow-station-layer h3 { font-size: 17px; }
-.workflow-station-windows { display: grid; gap: 10px; margin-top: 14px; overflow-x: auto; padding: 3px; }
-.workflow-station-layer-film .workflow-station-windows { grid-template-columns: repeat(10, minmax(105px, 1fr)); }
-.workflow-station-layer-bottle { background: #f0f6f3; border-color: #c3d9d0; }
-.workflow-station-layer-bottle .workflow-station-windows { grid-template-columns: repeat(12, minmax(90px, 1fr)); }
-.workflow-station-windows button { min-width: 0; min-height: 156px; padding: 10px 5px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
-.workflow-station-windows button strong, .workflow-station-windows button small { white-space: nowrap; }
-.workflow-station-layer-bottle button { background: #e0eee7; color: #28675d; border-color: #8bad9f; }
-.workflow-station-windows .workflow-window-number { align-self: flex-start; margin-left: 5px; font-size: 12px; }
-.workflow-station-windows button.is-selected { border-color: #2465b2; box-shadow: 0 0 0 2px #2465b2; }
 @media (max-width: 650px) { .workflow-header { padding: 12px 16px; }.workflow-content { padding: 12px; }.workflow-panel { padding: 16px; }.workflow-form button { width: 100%; } }
 </style>

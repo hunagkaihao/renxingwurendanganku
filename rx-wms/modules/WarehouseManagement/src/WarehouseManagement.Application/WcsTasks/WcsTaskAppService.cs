@@ -56,6 +56,10 @@ namespace WarehouseManagement.WcsTasks
             {
                 throw new UserFriendlyException("选中的库位不是柜门类型，无法执行开门指令");
             }
+            if (!WcsDoorLayout.Contains(cell.CellCode) || cell.RunStatus == CellRunStatus.Disable)
+            {
+                throw new UserFriendlyException("选中的柜门不属于已启用的 WCS 实体窗口");
+            }
 
             openDoor.OrderCode = cell.CellCode;
             return await _wcsApiManager.OpenDoor(openDoor);

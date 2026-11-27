@@ -40,6 +40,37 @@ export interface SampleCell {
     runStatus: string;
 }
 
+/** 实体窗口的台面编号和 WMS 柜门记录。未配置的门保留原槽位。 */
+export interface SampleWindow {
+    number: number;
+    code: string;
+    station: SampleCell | null;
+}
+
+/** 从设备正面看，每排从左到右编号，左右两组之间为控制面板。 */
+export interface SampleWindowRow {
+    title: string;
+    left: SampleWindow[];
+    right: SampleWindow[];
+}
+
+/** 按固定门号绑定 WMS 返回的记录，旧测试号、名称尾号和缺门均不改变位置。 */
+export function sampleWindowRows(stations: SampleCell[]): SampleWindowRow[] {
+    const byCode = new Map(stations.map(station => [station.cellCode, station] as [string, SampleCell]));
+    return [
+        { title: '上排窄窗', first: 1, sideCount: 5 },
+        { title: '中排方窗', first: 11, sideCount: 3 },
+        { title: '下排方窗', first: 17, sideCount: 3 }
+    ].map(row => {
+        const makeSide = (first: number) => Array.from({ length: row.sideCount }, (_, index) => {
+            const number = first + index;
+            const code = String(12000 + number);
+            return { number, code, station: byCode.get(code) || null };
+        });
+        return { title: row.title, left: makeSide(row.first), right: makeSide(row.first + row.sideCount) };
+    });
+}
+
 /** 与后端 TaskStatus 枚举顺序一致，仅在字符串字段缺失时兼容数值状态。 */
 const statusNames = ['WaitingExecute', 'OrderCatched', 'Executing', 'Cancel', 'Error', 'Complete',
     'ExceptionComplete', 'WaitingConfirm', 'LogicFinish', 'LogicError', 'StationOpen', 'StationClose',
