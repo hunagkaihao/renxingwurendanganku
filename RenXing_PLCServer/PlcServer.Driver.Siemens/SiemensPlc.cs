@@ -631,6 +631,11 @@ namespace PlcServer.Driver.Siemens
             int dbNumber = -1;
             int byteCount = -1;
             PlcTag tag = mTags[tagName];
+            if (tag.TagAccess == EnumTagAccess.Read)
+            {
+                _logger.Error($"{PlcName}.{tagName}为只读变量，无法写入", GetType().FullName);
+                return false;
+            }
             try
             {
                 PLCAddress.Parse(tag.TagAddr,
@@ -729,7 +734,13 @@ namespace PlcServer.Driver.Siemens
                 case EnumPlcTagType.U8Array:
                     try
                     {
-                        value = Encoding.GetEncoding(28591).GetBytes(tagValue);
+                        byte[] bytes = Encoding.GetEncoding(28591).GetBytes(tagValue);
+                        if (bytes.Length != byteCount)
+                        {
+                            _logger.Error($"{PlcName}.{tagName}写入长度应为{byteCount}字节，实际为{bytes.Length}字节", GetType().FullName);
+                            return false;
+                        }
+                        value = bytes;
                         bitAdr = -1;
                     }
                     catch(Exception ex)

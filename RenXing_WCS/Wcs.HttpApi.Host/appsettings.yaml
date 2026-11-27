@@ -77,8 +77,8 @@ Wcs:
 
   # 启用的柜门清单（不是编号映射）；新增一行 "12009" 即增加第 9 门，修改后重启。
   # 启动时补齐缺失节点/入出库流程；修正空闲膜料门的历史重名标签，不覆盖自定义标签、规格或业务步骤。
-  # 11001 等膜料门使用 Door11001_Cmd/Response；12001 等样品瓶门沿用 Door1_Cmd/Response。
-  # 两组均使用独立的 Cmd_完整编码/Status_完整编码；真实 PLCServer 须配置对应点位。
+  # 110xx 膜料门仅在 PlcSimulation: true 时启用，模拟器生成独立的开门、反馈和状态标签。
+  # 12001 等现场门沿用 Door1_Cmd/Response，真实 PLCServer 须配置对应点位。
   # 新门默认 _1cm；真实 PLCServer 需有对应 Door9_Cmd/Response、Cmd_12009/Status_12009 点位。
   DoorCodes:
     - "11001"
@@ -108,23 +108,17 @@ Wcs:
   # false：保留原缓存；这不是清空整个 Redis 数据库的开关。
   RemovePlcTagTempValueOnStart: true
 
-  # PLC -> WCS 心跳监控示例，保持注释即不启用。
-  # 按 CycleTime（毫秒）读取标签，通过值是否变化判断心跳状态。
-  # PlcName 为 PLC 名称，HeartTagName 为对应标签名；启用前须核对 PLCServer 点位。
-  # HeartBeatsFromPlc:
-  #   -
-  #     PlcName: "Plc1"
-  #     HeartTagName: "HeartBeatFromPlc"
-  #     CycleTime: 1500
+  # DB501.DBB6 由 PLC 每秒递增，WCS 每 1500 毫秒检查变化。
+  HeartBeatsFromPlc:
+    - PlcName: "Plc1"
+      HeartTagName: "HeartBeatFromPlc"
+      CycleTime: 1500
 
-  # WCS -> PLC 心跳写入示例，保持注释即不启用。
-  # 按 CycleTime（毫秒）交替写入 true/false；标签类型须能接受该写入。
-  # PlcName 为 PLC 名称，HeartTagName 为对应标签名；启用前须核对 PLCServer 点位。
-  # HeartBeatsToPlc:
-  #   -
-  #     PlcName: "Plc1"
-  #     HeartTagName: "HeartBeatToPlc"
-  #     CycleTime: 1000
+  # DB501.DBX7.0 由 WCS 每秒交替写入 true/false。
+  HeartBeatsToPlc:
+    - PlcName: "Plc1"
+      HeartTagName: "HeartBeatToPlc"
+      CycleTime: 1000
 
   # PLC 监控变量列表（PlcMonitorJob）。每项格式：PLC名称.变量名称。
   # 代码按点分隔后要求恰好两段；格式不符或标签不存在的项会被跳过。
@@ -144,7 +138,7 @@ Wcs:
     - "Plc1.Door6_Cmd"
     - "Plc1.Door6_Response"
     - "Plc1.Door7_Cmd"
-    - "Plc1.Door8_Response"
+    - "Plc1.Door7_Response"
     - "Plc1.Door8_Cmd"
     - "Plc1.Door8_Response"
     - "Plc1.Lm_State"
@@ -152,13 +146,13 @@ Wcs:
     - "Plc1.Lm_SafePos"
     - "Plc1.Mjj_SafePos"
     - "Plc1.EmergencyStop"
-    - "Plc1_HeartBeatToPlc"
-    - "Plc1_HeartBeatFromPlc"
+    - "Plc1.Mover_Pos"
+    - "Plc1.HeartBeatToPlc"
+    - "Plc1.InventorySnapshot"
     - "Plc1.CellChkFinished"
     - "Plc1.SectionNoChked"
     - "Plc1.ColNoChked"
     - "Plc1.BarcodeChked"
-    - "Plc1.WcsReceived"
     - "Plc1.AllCheckFinished"
 
   # 调度与设备编号说明（原现场约定，不作为配置项读取）：

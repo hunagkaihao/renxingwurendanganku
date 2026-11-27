@@ -238,6 +238,9 @@ public class JobCmdHelper : ISingletonDependency
             string startNodeCode = task.StartNode;  //入库任务，起始设备不是库位
             string endNodeCode = task.EndNode;      //入库任务，终止设备为库位
 
+            if (!CanUseDoorInCurrentPlcMode(startNodeCode, out failedReason))
+                return false;
+
             if (!ushort.TryParse(startNodeCode, out doorNo))
             {
                 failedReason = $"入库任务的起始设备非库位，设备码可以转换成整型，但该任务起始设备为{startNodeCode}，无法转换成整型";
@@ -621,6 +624,9 @@ public class JobCmdHelper : ISingletonDependency
 
             string startNodeCode = task.StartNode;  //出库任务，起始设备为库位
             string endNodeCode = task.EndNode;      //出库任务，终止设备不是库位
+
+            if (!CanUseDoorInCurrentPlcMode(endNodeCode, out failedReason))
+                return false;
 
             if (!ushort.TryParse(endNodeCode, out doorNo))
             {
@@ -1173,7 +1179,8 @@ public class JobCmdHelper : ISingletonDependency
     {
         plcName = string.Empty;
         tagName = string.Empty;
-        failedReason = string.Empty;
+        if (!CanUseDoorInCurrentPlcMode(nodeCode, out failedReason))
+            return false;
 
         DispatchNode node = _nodeManager.GetNodeByNodeCodeAsync(nodeCode).Result;
         if (node == null)
@@ -1206,7 +1213,8 @@ public class JobCmdHelper : ISingletonDependency
     {
         plcName = string.Empty;
         tagName = string.Empty;
-        failedReason = string.Empty;
+        if (!CanUseDoorInCurrentPlcMode(nodeCode, out failedReason))
+            return false;
 
         DispatchNode node = _nodeManager.GetNodeByNodeCodeAsync(nodeCode).Result;
         if (node == null)
@@ -1225,6 +1233,17 @@ public class JobCmdHelper : ISingletonDependency
         plcName = sects[0];
         tagName = sects[1];
         return true;
+    }
+
+    /// <summary>拦截切换到真机后仍留在队列中的本地膜料门任务。</summary>
+    private bool CanUseDoorInCurrentPlcMode(string nodeCode, out string failedReason)
+    {
+        failedReason = string.Empty;
+        if (_options.Value.PlcSimulation || !DoorConfiguration.IsSimulationOnly(nodeCode))
+            return true;
+
+        failedReason = $"柜门 {nodeCode} 仅用于本地 PLC 模拟";
+        return false;
     }
 
     /// <summary>

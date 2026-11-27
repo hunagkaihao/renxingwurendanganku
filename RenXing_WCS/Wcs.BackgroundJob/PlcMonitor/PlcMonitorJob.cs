@@ -334,17 +334,10 @@ public class PlcMonitorJob : IHostedService, IDisposable
             string _heartTag = _plcHeartBeatSet.HeartTagName;
             int _cycleTime = _plcHeartBeatSet.CycleTime;
 
-            string _lastVal = mLastHeartBeatValToPlc[_idx];
-            if(_lastVal == "" || _lastVal.ToLower() == "false")
-            {   
-                _plcHelper.WritePlcTag(_plcName, _heartTag, true.ToString());
-                mLastHeartBeatValToPlc[_idx] = "true";
-            }
-            else
-            {    
-                _plcHelper.WritePlcTag(_plcName, _heartTag, false.ToString());
-                mLastHeartBeatValToPlc[_idx] = "false";
-            }
+            // 写入成功后才交替极性，连接恢复时继续重试本次值。
+            string next = (mLastHeartBeatValToPlc[_idx] != bool.TrueString).ToString();
+            if (_plcHelper.WritePlcTag(_plcName, _heartTag, next))
+                mLastHeartBeatValToPlc[_idx] = next;
 
             mTimersForHeartBeatToPlc[_idx].Change(_cycleTime, Timeout.Infinite);
         }

@@ -35,6 +35,8 @@ namespace Wcs.Jobs.JobCmds
         private ushort PlcLayer = 255; //Plc定义的盘点层     
 
         private bool StartCheckThread = false;
+        // 保留首次下发前的计数，避免通信重试把已产生的反馈当成旧结果。
+        private CheckMessage _checkMessage;
 
         public LMReadCellCmd(
             ILogger<LMReadCellCmd> logger,
@@ -77,6 +79,8 @@ namespace Wcs.Jobs.JobCmds
                 out string failedReason);
             if (!ret)
                 return new OpResultInDispatchSvc() { IsOK = false, Message = failedReason };
+            if (sSect > byte.MaxValue || eSect > byte.MaxValue || sColInSect > byte.MaxValue || eColInSect > byte.MaxValue)
+                return new OpResultInDispatchSvc() { IsOK = false, Message = "盘点节号和列号超出 PLC 反馈的 Byte 范围（0–255）" };
 
             List<byte> list = new List<byte>
             {
@@ -144,9 +148,14 @@ namespace Wcs.Jobs.JobCmds
                 string command = System.Text.Encoding.GetEncoding(28591).GetString(mCmdValue);
                 string cmdForLog = string.Join(',', mCmdValue);
 
-                _plcHelper.IsPlcTagValueChange("Plc1", "CellChkFinished"); //预判断库位盘点是否完成，确保没有误触发
-                _plcHelper.IsPlcTagValueChange("Plc1", "AllCheckFinished"); //预判断库位盘点是否全部完成，确保没有误触发
-                _notifierManager.IsNotifierValChanged(WcsConsts.StopCheckOrderNotifierName); //与判断有没有收到停止盘点通知，确保没有误通知
+                if (_checkMessage == null)
+                {
+                    if (!PlcInventorySnapshot.TryParse(_plcHelper.ReadPlcTag("Plc1", PlcInventorySnapshot.TagName), out var baseline))
+                        return new OpResultInDispatchSvc() { IsOK = false, Message = "读取 PLC 盘点计数基线失败" };
+
+                    _checkMessage = new CheckMessage(PlcRow, PlcLayer, job.OrderCode, baseline);
+                    _notifierManager.IsNotifierValChanged(WcsConsts.StopCheckOrderNotifierName);
+                }
 
                 if (_plcHelper.IsSimulation)
                 {
@@ -190,13 +199,19 @@ namespace Wcs.Jobs.JobCmds
 
                 if (!StartCheckThread)
                 {
-                    bool r = _checkMsgQHelper.SendMessage(Owner.MyJob.OrderCode, PlcRow, PlcLayer, out string reason);
+                    if (_checkMessage == null)
+                        return new OpResultInDispatchSvc() { IsOK = false, Message = "缺少发令前的 PLC 盘点计数基线" };
+
+                    bool r = _checkMsgQHelper.SendMessage(_checkMessage, out string reason);
                     if (!r)
                         return new OpResultInDispatchSvc() { IsOK = false, Message = reason };
                     StartCheckThread = true;
                 }
 
-                if (null != _checkMsgQHelper.GetMessage())
+                if (_checkMessage.Error != null)
+                    return new OpResultInDispatchSvc() { IsOK = false, Message = _checkMessage.Error };
+
+                if (ReferenceEquals(_checkMessage, _checkMsgQHelper.GetMessage()))
                     return new OpResultInDispatchSvc() { IsOK = false, Message = "等待盘点结果" };
                 else
                     return new OpResultInDispatchSvc() { IsOK = true, Message = null };

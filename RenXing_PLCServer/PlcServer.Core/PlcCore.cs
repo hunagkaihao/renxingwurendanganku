@@ -180,14 +180,17 @@ namespace PlcServer.Core
                 mLogger.Error($"通道{msgFromClientChannel}收到空的\"写\"PLC消息", GetType().FullName);
                 return;
             }
-            string[] parts = message.Split("@#$");
-            if (parts.Length != 4)
+            const string separator = "@#$";
+            string[] parts = message.Split(separator, 3, StringSplitOptions.None);
+            // 末段包含原始字节和反馈频道，报文中的条码字节也可能与分隔符相同。
+            int replyStart = parts.Length == 3 ? parts[2].LastIndexOf(separator, StringComparison.Ordinal) : -1;
+            if (replyStart < 0)
             {
                 mLogger.Error($"通道{msgFromClientChannel}收到\"写\"PLC消息:{message}，格式不正确，正确格式为：Plc名@#$变量名@#$变量值@#$临时频道", GetType().FullName);
                 return;
             }
-            KeyValuePair<string, string> keyValue = new KeyValuePair<string, string>(parts[1], parts[2]);
-            PlcWriteTag(parts[0], keyValue, parts[3]);
+            var keyValue = new KeyValuePair<string, string>(parts[1], parts[2][..replyStart]);
+            PlcWriteTag(parts[0], keyValue, parts[2][(replyStart + separator.Length)..]);
         }
 
         private async Task PlcReadAsync(PlcBase plc)

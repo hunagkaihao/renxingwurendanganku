@@ -4,7 +4,6 @@ using Wcs.PlcTool;
 using Wcs.LogTool;
 using Microsoft.Extensions.Logging;
 using Volo.Abp.DependencyInjection;
-using System.Threading;
 using System.Xml.Linq;
 using Wcs.Nodes;
 using Wcs.Nodes.Models;
@@ -136,18 +135,7 @@ namespace Wcs.Jobs.JobCmds
                 if (!ret)
                     return new OpResultInDispatchSvc() { IsOK = false, Message = $"向{plcName}.{cmdTagName}发送指令{cmdForLog}失败" };
 
-                Thread.Sleep(10); //经常发生 PLC收不到开门命令 的情况，这里尝试读取 开门命令 看看，是否写入成功
-
-                PlcTagValue cmdRtn = _plcHelper.ReadPlcTag(plcName, cmdTagName);
-                if (cmdRtn == null || cmdRtn.Quality == EnumQuality.Bad)
-                    return new OpResultInDispatchSvc() { IsOK = false, Message = $"读取刚发送给PLC的OpenDoorCmd指令失败" };
-
-                byte[] cmdRtn_bytes = System.Text.Encoding.GetEncoding(28591).GetBytes(cmdRtn.Value);
-                if (cmdRtn_bytes[0] != mCmdValue[0] || cmdRtn_bytes[1] != mCmdValue[1] ||
-                    cmdRtn_bytes[2] != mCmdValue[2] || cmdRtn_bytes[3] != mCmdValue[3])
-                    return new OpResultInDispatchSvc() { IsOK = false, Message = "刚发送给PLC的OpenDoorCmd指令未发送成功" };
-
-
+                // 写请求已收到 PLCServer 的结果，开门完成由 DB502 的任务反馈确认。
                 _logger.Info(Owner.GenerateLog($"向{plcName}.{cmdTagName}发送开门指令{cmdForLog}成功"));
                 return new OpResultInDispatchSvc() { IsOK = true, Message = null };
             }
@@ -182,17 +170,12 @@ namespace Wcs.Jobs.JobCmds
 
                 DispatchJob job = Owner.MyJob;
 
-                DispatchNode node = _nodeManager.GetNodeByNodeCodeAsync(job.NodeCode).Result;
-                if (node == null)
-                    return new OpResultInDispatchSvc() { IsOK = false, Message = $"OpenDoorCmd所对应的执行设备{job.NodeCode}不存在" };
+                if (!_jobCmdHelper.GetPlcResponseTagAddrOfNode(job.NodeCode, out string plcName, out string tagName, out string failedReason))
+                    return new OpResultInDispatchSvc() { IsOK = false, Message = failedReason };
 
-                string[] sects = node.ResponseTagName.Split(".");
-                if (sects.Length != 2 || sects[0] == "" || sects[1] == "")
-                    return new OpResultInDispatchSvc() { IsOK = false, Message = $"设备{node.NodeCode}的指令反馈地址设置错误，应为\"plcName.tagName\"，但实际为{node.ResponseTagName}" };
-
-                PlcTagValue responseTagValue = _plcHelper.ReadPlcTag(sects[0], sects[1]);
+                PlcTagValue responseTagValue = _plcHelper.ReadPlcTag(plcName, tagName);
                 if (responseTagValue == null || responseTagValue.Quality == EnumQuality.Bad)
-                    return new OpResultInDispatchSvc() { IsOK = false, Message = $"读取OpenDoorCmd指令的反馈变量{node.ResponseTagName}失败" };
+                    return new OpResultInDispatchSvc() { IsOK = false, Message = $"读取OpenDoorCmd指令的反馈变量{plcName}.{tagName}失败" };
 
                 byte[] response = System.Text.Encoding.GetEncoding(28591).GetBytes(responseTagValue.Value);
                 if (response.Length != 12)

@@ -27,13 +27,27 @@ string Command(int number, int job, int length = 26)
     return Encoding.Latin1.GetString(bytes);
 }
 byte[] Response(PlcHelper helper, string tag = "Lm_Response") => Encoding.Latin1.GetBytes(helper.ReadPlcTag("Plc1", tag).Value);
+var wireSnapshot = new PlcTagValue(null)
+{
+    Quality = EnumQuality.Good,
+    Value = Encoding.Latin1.GetString(new byte[] { 255, 2, 3, 0, 255, 255, 255, 254, 7 })
+};
+Check(PlcInventorySnapshot.TryParse(wireSnapshot, out var parsed) &&
+    parsed == new PlcInventorySnapshot(255, 2, 3, -2, 7), "DB501 layout and DInt byte order");
+Check(PlcInventorySnapshot.CounterDelta(255, 0) == 1 &&
+    PlcInventorySnapshot.CounterDelta(255, 1) == 2, "DB501 counters wrap and retain gap detection");
+wireSnapshot.Quality = EnumQuality.Bad;
+Check(!PlcInventorySnapshot.TryParse(wireSnapshot, out _), "Bad snapshot rejected");
 var device = DispatchProxy.Create<IRedisClient, RedisProbe>();
 var business = DispatchProxy.Create<IRedisClient, RedisProbe>();
 var deviceProbe = (RedisProbe)device;
 var options = new ConfigOptions { PlcSimulation = true, PlcSimulationDelayMs = 100, RemovePlcTagTempValueOnStart = true, DoorCodes = Enumerable.Range(1, 8).Select(i => $"12{i:D3}").ToList() };
+options.DoorCodes.Add("11001");
 using var plc = new PlcHelper(Options.Create(options), NullLogger<PlcHelper>.Instance, device, business);
 Check(plc.IsSimulation, "Simulation enabled");
 Check(deviceProbe.Calls.Count == 0, "Simulation must not connect/register to PLC Redis");
+Check(new DoorConfiguration(Options.Create(options)).Contains("11001") &&
+    plc.IsPlcTagExist("Plc1", "Door11001_Cmd") == true, "Local film door is available in simulation");
 Check(plc.ReadPlcTag("Plc1", "Lm_State").Value == "1", "Ready condition");
 Check(plc.ReadPlcTag("Plc1", "Lm_Zero").Value == "1", "Home condition");
 Check(plc.IsPlcTagExist("OtherPlc", "Lm_State") == false, "Unknown PLC rejected");
@@ -80,25 +94,30 @@ Check(plc.WritePlcTag("Plc1", "Mover_Cmd", Command(12, 602, 8)), "Mover retract"
 await Until(() => plc.ReadPlcTag("Plc1", "Mover_Pos").Value == "2", "Mover retracted");
 
 Check(!plc.WritePlcTag("Plc1", "Lm_Cmd", Command(4, 700)), "Scan requires real configured cells");
+PlcInventorySnapshot Inventory()
+{
+    if (!PlcInventorySnapshot.TryParse(plc.ReadPlcTag("Plc1", PlcInventorySnapshot.TagName), out var snapshot))
+        throw new Exception("Missing DB501 inventory snapshot");
+    return snapshot;
+}
 for (int scan = 0; scan < 2; scan++)
 {
-    // Same priming and consumption used by LMReadCellCmd/ChkBgJob.
-    plc.IsPlcTagValueChange("Plc1", "CellChkFinished");
-    plc.IsPlcTagValueChange("Plc1", "AllCheckFinished");
+    var baseline = Inventory();
+    byte previousCellCounter = baseline.CellCounter;
     var cells = new[] { (1, 2), (1, 3), (2, 1) };
     Check(plc.WriteSimulatedCheck("Plc1", "Lm_Cmd", Command(4, 700 + scan), cells), "Multi-cell check accepted");
     foreach (var cell in cells)
     {
-        bool changed = false;
-        await Until(() => changed || (changed = plc.IsPlcTagValueChange("Plc1", "CellChkFinished")), "Scan signal observed");
-        Check(plc.ReadPlcTag("Plc1", "SectionNoChked").Value == cell.Item1.ToString() && plc.ReadPlcTag("Plc1", "ColNoChked").Value == cell.Item2.ToString(), "Exact scan coordinates");
-        Check(plc.ReadPlcTag("Plc1", "BarcodeChked").Value == "0", "Scan explicitly empty");
+        await Until(() => PlcInventorySnapshot.CounterDelta(previousCellCounter, Inventory().CellCounter) == 1, "Scan signal observed");
+        var snapshot = Inventory();
+        Check(snapshot.Section == cell.Item1 && snapshot.Column == cell.Item2, "Exact scan coordinates");
+        Check(snapshot.Barcode == 0, "Scan explicitly empty");
         await Task.Delay(180);
-        Check(!plc.IsPlcTagValueChange("Plc1", "CellChkFinished") && Response(plc)[5] == 1, "No dropped cells: wait for result acknowledgement");
+        Check(Inventory() == snapshot && Response(plc)[5] == 1, "No dropped cells: wait for result acknowledgement");
+        previousCellCounter = snapshot.CellCounter;
         plc.AcknowledgeSimulatedCheckCell();
     }
-    bool allChanged = false;
-    await Until(() => allChanged || (allChanged = plc.IsPlcTagValueChange("Plc1", "AllCheckFinished")), "All-check signal after last acknowledgement");
+    await Until(() => PlcInventorySnapshot.CounterDelta(baseline.TaskCounter, Inventory().TaskCounter) == 1, "All-check signal after last acknowledgement");
     Check(Response(plc)[5] == 2 && plc.ReadPlcTag("Plc1", "Lm_State").Value == "1", "Scan releases device");
 }
 Check(plc.WriteSimulatedCheck("Plc1", "Lm_Cmd", Command(4, 800), new[] { (1, 1) }), "Start cancellable scan");
@@ -127,8 +146,22 @@ Check(deviceProbe.Calls.Count == 0, "No real PLCServer calls throughout simulate
 
 var realDevice = DispatchProxy.Create<IRedisClient, RedisProbe>();
 var realBusiness = DispatchProxy.Create<IRedisClient, RedisProbe>();
-using var real = new PlcHelper(Options.Create(new ConfigOptions()), NullLogger<PlcHelper>.Instance, realDevice, realBusiness);
+var realOptions = Options.Create(new ConfigOptions { DoorCodes = options.DoorCodes });
+using var real = new PlcHelper(realOptions, NullLogger<PlcHelper>.Instance, realDevice, realBusiness);
 Check(!real.IsSimulation, "Default is real mode");
+var realDoors = new DoorConfiguration(realOptions);
+Check(!realDoors.Contains("11001") && realDoors.Codes.SequenceEqual(options.DoorCodes.Take(8)), "Real mode excludes only simulation doors");
+bool localEndpointRejected = false;
+try { realDoors.ValidateEndpoint("11001"); }
+catch (ArgumentException) { localEndpointRejected = true; }
+Check(localEndpointRejected, "Real orders reject simulation-only endpoints");
+((RepositoryProbe<Wcs.Nodes.Models.DispatchNode>)nodeRepo).Items.Add(new Wcs.Nodes.Models.DispatchNode(2)
+{
+    NodeCode = "11001", CmdTagName = "Plc1.Door1_Cmd", ResponseTagName = "Plc1.Door1_Response"
+});
+var realCommands = new Wcs.Jobs.JobCmds.JobCmdHelper(realOptions, null, null, null, null, null, nodes, null, null, null, real);
+Check(!realCommands.GetPlcCmdTagAddrOfNode("11001", out _, out _, out _) &&
+    !realCommands.GetPlcResponseTagAddrOfNode("11001", out _, out _, out _), "Real dispatch rejects historical simulation door aliases");
 Check(((RedisProbe)realDevice).Calls.Contains("Build") && ((RedisProbe)realDevice).Calls.Contains("Publish"), "Real mode still builds and registers");
 real.IsPlcTagExist("Plc1", "Lm_State");
 await real.ReadPlcTagAsync("Plc1", "Lm_State");

@@ -1,5 +1,6 @@
 using System.Collections;
 using Volo.Abp.DependencyInjection;
+using Wcs.PlcTool;
 
 namespace Wcs.Jobs.JobCmds;
 
@@ -9,11 +10,18 @@ public class CheckMessage
     public ushort PlcLayer { get; set; }
     public string OrderCode { get; set; }
 
-    public CheckMessage(ushort plcRow, ushort plcLayer, string orderCode)
+    /// <summary>盘点命令发出前读取的 PLC 计数基线。</summary>
+    public PlcInventorySnapshot Baseline { get; }
+
+    /// <summary>盘点数据缺失时交给调度工步显示的原因。</summary>
+    public volatile string Error;
+
+    public CheckMessage(ushort plcRow, ushort plcLayer, string orderCode, PlcInventorySnapshot baseline)
     {
         PlcRow = plcRow;
         PlcLayer = plcLayer;
         OrderCode = orderCode;
+        Baseline = baseline;
     }
 }
 
@@ -28,13 +36,14 @@ public class CheckMsgQHelper : ISingletonDependency
         mlocker = new object();
     }
 
-    public bool SendMessage(string orderCode, ushort plcRow, ushort plcLayer, out string errMsg)
+    /// <summary>登记当前扫描段及发令前的计数，用于区分前一段的残留反馈。</summary>
+    public bool SendMessage(CheckMessage message, out string errMsg)
     {
         lock (mlocker)
         {
             errMsg = string.Empty;
 
-            if (string.IsNullOrEmpty(orderCode))
+            if (string.IsNullOrEmpty(message.OrderCode))
             {
                 errMsg = "盘点消息中的orderCode不能为空";
                 return false;
@@ -46,7 +55,7 @@ public class CheckMsgQHelper : ISingletonDependency
                 return false;
             }
 
-            mQueue.Enqueue(new CheckMessage(plcRow, plcLayer, orderCode));
+            mQueue.Enqueue(message);
             return true;
         }
     }

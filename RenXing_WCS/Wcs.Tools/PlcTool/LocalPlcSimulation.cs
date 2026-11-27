@@ -21,6 +21,8 @@ public sealed class LocalPlcSimulation : IDisposable
     private readonly Action<Exception> _onError;
     private bool _disposed;
     private readonly Dictionary<string, string> _doorStatusTags = new();
+    // 按 DB501 字节 8–16 发布同一帧，真实 PLC 和模拟使用相同的盘点消费逻辑。
+    private readonly byte[] _inventoryFrame = new byte[9];
 
     private sealed class PendingCommand
     {
@@ -38,14 +40,16 @@ public sealed class LocalPlcSimulation : IDisposable
         Add("Lm_Cmd", EnumPlcTagType.U8Array, Frame(26));
         Add("Lm_Response", EnumPlcTagType.U8Array, Frame(12));
         foreach (string name in new[] { "Lm_State", "Lm_Zero", "Lm_SafePos", "Mjj_SafePos" })
-            Add(name, EnumPlcTagType.U16, "1");
+            Add(name, EnumPlcTagType.U8, "1");
         Add("Mover_Cmd", EnumPlcTagType.U8Array, Frame(8));
         Add("Mover_Response", EnumPlcTagType.U8Array, Frame(8));
-        Add("Mover_Pos", EnumPlcTagType.U16, "2");
+        Add("Mover_Pos", EnumPlcTagType.U8, "2");
         foreach (string name in new[] { "CellChkFinished", "AllCheckFinished", "SectionNoChked", "ColNoChked", "BarcodeChked", "WcsReceived" })
             Add(name, EnumPlcTagType.U32, "0");
-        foreach (string name in new[] { "EmergencyStop", "HeartBeatFromPlc", "HeartBeatToPlc" })
-            Add(name, EnumPlcTagType.Bit, "False");
+        Add(PlcInventorySnapshot.TagName, EnumPlcTagType.U8Array, Frame(_inventoryFrame.Length));
+        Add("EmergencyStop", EnumPlcTagType.U8, "1");
+        Add("HeartBeatFromPlc", EnumPlcTagType.U8, "0");
+        Add("HeartBeatToPlc", EnumPlcTagType.Bit, "False");
         foreach (string code in doorCodes)
         {
             string command = DoorConfiguration.CommandTag(code);
@@ -119,6 +123,8 @@ public sealed class LocalPlcSimulation : IDisposable
                 if (!supported) return false;
                 var scan = command == 4 && tag == "Lm_Cmd" ? cells?.ToList() : null;
                 if (command == 4 && tag == "Lm_Cmd" && (scan == null || scan.Count == 0)) return false;
+                if (scan?.Any(cell => cell.Section < 0 || cell.Section > byte.MaxValue ||
+                                      cell.Column < 0 || cell.Column > byte.MaxValue) == true) return false;
                 if (_pending.ContainsKey(tag)) return _tags[tag].Value == value;
                 Set(tag, value);
                 var pending = new PendingCommand
@@ -167,8 +173,8 @@ public sealed class LocalPlcSimulation : IDisposable
             if (_disposed) return;
             try
             {
-                // 模拟设备心跳随时间跳变，无需 PLCServer。
-                Set("HeartBeatFromPlc", ((DateTime.UtcNow.Ticks / TimeSpan.TicksPerSecond) % 2 == 0).ToString());
+                // DB501.DBB6 的 PLC 心跳每秒递增，达到 255 后回绕。
+                Set("HeartBeatFromPlc", ((DateTime.UtcNow.Ticks / TimeSpan.TicksPerSecond) % 256).ToString());
                 foreach (var command in _pending.Values.ToArray())
                 {
                     if (command.AwaitingCell || command.Due > DateTime.UtcNow) continue;
@@ -185,7 +191,11 @@ public sealed class LocalPlcSimulation : IDisposable
                         Set("SectionNoChked", cell.Section.ToString());
                         Set("ColNoChked", cell.Column.ToString());
                         Set("BarcodeChked", "0"); // 明确的模拟空位，不冒用 WMS 账面库存。
-                        Set("CellChkFinished", _tags["CellChkFinished"].Value == "1" ? "2" : "1");
+                        _inventoryFrame[0] = unchecked((byte)(_inventoryFrame[0] + 1));
+                        _inventoryFrame[1] = (byte)cell.Section;
+                        _inventoryFrame[2] = (byte)cell.Column;
+                        Set("CellChkFinished", _inventoryFrame[0].ToString());
+                        Set(PlcInventorySnapshot.TagName, Encoding.Latin1.GetString(_inventoryFrame));
                         command.AwaitingCell = true;
                         continue;
                     }
@@ -196,7 +206,11 @@ public sealed class LocalPlcSimulation : IDisposable
                         if (command.Frame[1] == 1) Set("Lm_Zero", "1");
                         if (command.Frame[1] == 1 || command.Frame[1] == 5) Set("Lm_SafePos", "1");
                         if (command.Cells != null)
-                            Set("AllCheckFinished", _tags["AllCheckFinished"].Value == "1" ? "2" : "1");
+                        {
+                            _inventoryFrame[8] = unchecked((byte)(_inventoryFrame[8] + 1));
+                            Set("AllCheckFinished", _inventoryFrame[8].ToString());
+                            Set(PlcInventorySnapshot.TagName, Encoding.Latin1.GetString(_inventoryFrame));
+                        }
                     }
                     else if (command.Tag == "Mover_Cmd") Set("Mover_Pos", command.Frame[1] == 11 ? "1" : "2");
                     else if (_doorStatusTags.TryGetValue(command.Tag, out var statusTag))
