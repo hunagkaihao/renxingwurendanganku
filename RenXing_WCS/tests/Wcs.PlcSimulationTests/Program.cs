@@ -41,7 +41,8 @@ Check(!PlcInventorySnapshot.TryParse(wireSnapshot, out _), "Bad snapshot rejecte
 var device = DispatchProxy.Create<IRedisClient, RedisProbe>();
 var business = DispatchProxy.Create<IRedisClient, RedisProbe>();
 var deviceProbe = (RedisProbe)device;
-var options = new ConfigOptions { PlcSimulation = true, PlcSimulationDelayMs = 100, RemovePlcTagTempValueOnStart = true, DoorCodes = Enumerable.Range(1, 8).Select(i => $"12{i:D3}").ToList() };
+var physicalDoorCodes = Enumerable.Range(1, 22).Select(i => $"12{i:D3}").ToArray();
+var options = new ConfigOptions { PlcSimulation = true, PlcSimulationDelayMs = 100, RemovePlcTagTempValueOnStart = true, DoorCodes = physicalDoorCodes.ToList() };
 options.DoorCodes.Add("11001");
 using var plc = new PlcHelper(Options.Create(options), NullLogger<PlcHelper>.Instance, device, business);
 Check(plc.IsSimulation, "Simulation enabled");
@@ -79,11 +80,12 @@ Check(events.Contains("0") && events.Contains("1"), "Monitors receive state chan
 var copy = plc.ReadPlcTag("Plc1", "Lm_State"); copy.Value = "corrupt";
 Check(plc.ReadPlcTag("Plc1", "Lm_State").Value == "1", "Read snapshot isolated");
 
-for (int door = 1; door <= 8; door++)
+foreach (string code in physicalDoorCodes)
 {
-    Check(plc.WritePlcTag("Plc1", $"Door{door}_Cmd", Command(10, 500 + door, 12)), "Door command accepted");
-    await Until(() => Response(plc, $"Door{door}_Response")[5] == 2, "Door command completes");
-    Check(plc.ReadPlcTag("Plc1", $"Status_1200{door}").Value == "True", "Door state reflects completion");
+    int door = DoorConfiguration.Number(code);
+    Check(plc.WritePlcTag("Plc1", $"Door{door}_Cmd", Command(10, 500 + door, 12)), $"Door {code} command accepted");
+    await Until(() => Response(plc, $"Door{door}_Response")[5] == 2, $"Door {code} command completes");
+    Check(plc.ReadPlcTag("Plc1", $"Status_{code}").Value == "True", $"Door {code} sensor reflects completion");
 }
 Check(plc.WritePlcTag("Plc1", "Status_12001", "False"), "Reset simulated door sensor");
 Check(plc.WritePlcTag("Plc1", "Cmd_12001", "True"), "Direct door API accepted");
@@ -150,7 +152,7 @@ var realOptions = Options.Create(new ConfigOptions { DoorCodes = options.DoorCod
 using var real = new PlcHelper(realOptions, NullLogger<PlcHelper>.Instance, realDevice, realBusiness);
 Check(!real.IsSimulation, "Default is real mode");
 var realDoors = new DoorConfiguration(realOptions);
-Check(!realDoors.Contains("11001") && realDoors.Codes.SequenceEqual(options.DoorCodes.Take(8)), "Real mode excludes only simulation doors");
+Check(!realDoors.Contains("11001") && realDoors.Codes.SequenceEqual(physicalDoorCodes), "Real mode exposes exactly the 22 physical doors");
 bool localEndpointRejected = false;
 try { realDoors.ValidateEndpoint("11001"); }
 catch (ArgumentException) { localEndpointRejected = true; }

@@ -37,10 +37,11 @@ IRepository<T, int> Repo<T>(out RepoProbe<T> probe) where T : class, Volo.Abp.Do
 }
 DoorConfiguration Doors(params string[] codes) => new(Options.Create(new ConfigOptions { DoorCodes = codes.ToList() }));
 var options = new ConfigOptions { PlcSimulation = true, PlcSimulationDelayMs = 50, DoorCodes = Enumerable.Range(1, 8).Select(i => $"12{i:D3}").ToList() };
-Check(new DoorConfiguration(Options.Create(options)).Codes.Count == 8, "Original eight doors by default");
-options.DoorCodes.AddRange(new[] { "12009", "12010", "12024" });
+Check(new DoorConfiguration(Options.Create(options)).Codes.Count == 8, "Existing eight-door configuration still binds");
+options.DoorCodes.AddRange(Enumerable.Range(9, 14).Select(i => $"12{i:D3}"));
+options.DoorCodes.Add("12024");
 var doors = new DoorConfiguration(Options.Create(options));
-Check(doors.Codes.Count == 11 && doors.Contains("12009") && doors.Contains("12024"), "Config controls count; sparse door numbers supported");
+Check(doors.Codes.Count == 23 && doors.Contains("12022") && doors.Contains("12024"), "Config controls count; sparse door numbers supported");
 Check(!Doors("12009").Contains("12001"), "List is authoritative, not aliases for eight doors");
 Check(DoorConfiguration.CommandTag("12010") == "Door10_Cmd", "Two digit door tag");
 Reject(() => Doors("12009", "12009"), "Duplicates rejected");
@@ -84,11 +85,13 @@ resourceData.Items.Add(new DispatchProcessStepResource { ProcessId = 11, Sequenc
 var uow = DispatchProxy.Create<IUnitOfWorkManager, UnitManagerProbe>();
 var initializer = new DoorConfigurationInitializer(doors, nodeRepo, processRepo, stepRepo, conditionRepo, resourceRepo, uow);
 await initializer.EnsureAsync();
-Check(nodeData.Items.Count(n => n.NodeTypeCode == "12") == 11, "Missing doors provisioned without deleting existing nodes");
+Check(nodeData.Items.Count(n => n.NodeTypeCode == "12") == doors.Codes.Count, "Missing doors provisioned without deleting existing nodes");
 Check(nodeData.Items.Single(n => n.NodeCode == "12001").TaskIdOwnIt == 4321, "Existing resource ownership unchanged");
 Check(nodeData.Items.Single(n => n.NodeCode == "12001").DASpecs == "_5cm", "Existing specs unchanged");
 Check(nodeData.Items.Single(n => n.NodeCode == "12010").CmdTagName == "Plc1.Door10_Cmd", "New node has correct PLC point");
-Check(processData.Items.Count == 22, "Each door has inbound and outbound processes");
+var lastPhysicalDoor = nodeData.Items.Single(n => n.NodeCode == "12022");
+Check(lastPhysicalDoor.CmdTagName == "Plc1.Door22_Cmd" && lastPhysicalDoor.ResponseTagName == "Plc1.Door22_Response", "Last physical door uses slot 22");
+Check(processData.Items.Count == 2 * doors.Codes.Count, "Each door has inbound and outbound processes");
 var inbound9 = processData.Items.Single(p => p.StartNodeCode == "12009" && p.EndNodeCode == "15001");
 var newSteps = stepData.Items.Where(s => s.ProcessId == inbound9.Id).OrderBy(s => s.Sequence).ToList();
 Check(newSteps.Count == 2 && newSteps[0].JobCmdId == 1 && newSteps[0].NextTrueStep == 2 && newSteps[1].JobCmdId == 7, "New door retains existing authorized business steps and transitions");
@@ -116,20 +119,20 @@ var orders = new OrderService(NullLogger<OrderService>.Instance, null, cells, no
 foreach (bool batch in new[] { false, true })
 foreach (bool inbound in new[] { true, false })
 {
-    var request = new AddStockOrderDto { orderCode = "test", plateCode = "123", startNode = inbound ? "12009" : "01-001-01", endNode = inbound ? "01-001-01" : "12010" };
+    var request = new AddStockOrderDto { orderCode = "test", plateCode = "123", startNode = inbound ? "12022" : "01-001-01", endNode = inbound ? "01-001-01" : "12022" };
     var result = batch ? await orders.CreateStockOrders(new AddStockOrdersDto { stockOrders = new() { request } }) : await orders.CreateStockOrder(request);
     Check(!result.success && result.message.Contains(inbound ? "入库任务的终点库位" : "出库任务的起点库位"), "Existing order business branch recognizes new doors");
 }
-var disabled = await orders.CreateStockOrder(new AddStockOrderDto { orderCode = "bad", plateCode = "123", startNode = "12011", endNode = "01-001-01" });
-Check(!disabled.success && disabled.message.Contains("未在"), "New task for unconfigured door rejected");
+var disabled = await orders.CreateStockOrder(new AddStockOrderDto { orderCode = "bad", plateCode = "123", startNode = "12023", endNode = "01-001-01" });
+Check(!disabled.success && disabled.message.Contains("12023") && disabled.message.Contains("未启用"), "New task for unconfigured door rejected");
 
 var deviceRedis = DispatchProxy.Create<IRedisClient, RedisProbe>();
 var wcsRedis = DispatchProxy.Create<IRedisClient, RedisProbe>();
 using var plc = new PlcHelper(Options.Create(options), NullLogger<PlcHelper>.Instance, deviceRedis, wcsRedis);
 var device = new DeviceService(null, null, nodes, plc, NullLogger<DeviceService>.Instance, doors);
-Check(device.OpenDoorAsync("12009").success, "Direct API accepts configured ninth door");
-Check(!device.OpenDoorAsync("12011").success, "Direct API rejects omitted door");
-foreach (string code in new[] { "12009", "12010", "12024" })
+Check(device.OpenDoorAsync("12022").success, "Direct API accepts configured last physical door");
+Check(!device.OpenDoorAsync("12023").success, "Direct API rejects omitted door");
+foreach (string code in new[] { "12009", "12010", "12022", "12024" })
 {
     byte[] frame = new byte[12]; frame[1] = 10; frame[3] = (byte)DoorConfiguration.Number(code);
     Check(plc.WritePlcTag("Plc1", DoorConfiguration.CommandTag(code), Encoding.Latin1.GetString(frame)), "Dynamic door command accepted");
@@ -139,7 +142,7 @@ foreach (string code in new[] { "12009", "12010", "12024" })
     Check((await device.GetDoorStateAsync(code)).success, "Dynamic direct door status available");
 }
 Check(plc.ReadPlcTag("Plc1", "Status_12001").Value == "False", "Two-digit door completion must not update door 1");
-Check(!plc.IsPlcTagExist("Plc1", "Door11_Cmd").Value, "Unconfigured simulated point absent");
+Check(!plc.IsPlcTagExist("Plc1", "Door23_Cmd").Value, "Unconfigured simulated point absent");
 
 // Existing production OpenDoorCmd still enforces WMS inbound authorization; outbound does not need it.
 var cmds = Repo<DispatchNodeCmd>(out var cmdData);
