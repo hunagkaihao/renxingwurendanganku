@@ -76,25 +76,12 @@ namespace PlcServer.Jobs
                         {
                             //当前的命令值
                             byte[] cmd = System.Text.Encoding.GetEncoding(28591).GetBytes(lmCmdTag.Value);
-                            if(cmd.Length != 26)
+                            if(cmd.Length != LmCmdDto.FrameLength)
                             {
-                                await SetErrorInfo($"读到的Lm_Cmd值包含的字节数应为26，但实际为{cmd.Length}").ConfigureAwait(false);
+                                await SetErrorInfo($"读到的Lm_Cmd值包含的字节数应为{LmCmdDto.FrameLength}，但实际为{cmd.Length}").ConfigureAwait(false);
                                 continue;
                             }
-                            LmCmdDto cmdDto = new LmCmdDto();
-                            cmdDto.CmdVal = (ushort)((cmd[0] << 8) | cmd[1]);  //命令值，开门命令为10
-                            cmdDto.TaskId = (ushort)((cmd[2] << 8) | cmd[3]);  //Job的ID
-                            cmdDto.RowVal = (ushort)((cmd[4] << 8) | cmd[5]);
-                            cmdDto.ColVal = (ushort)((cmd[6] << 8) | cmd[7]);
-                            cmdDto.LayerVal = (ushort)((cmd[8] << 8) | cmd[9]);
-                            cmdDto.CacheNo = (ushort)((cmd[10] << 8) | cmd[11]);
-                            cmdDto.DoorNo = (ushort)((cmd[12] << 8) | cmd[13]);
-                            cmdDto.Reserve1 = (ushort)((cmd[14] << 8) | cmd[15]);
-                            cmdDto.Reserve2 = (ushort)((cmd[16] << 8) | cmd[17]);
-                            cmdDto.Reserve3 = (ushort)((cmd[18] << 8) | cmd[19]);
-                            cmdDto.BarcodeH = (ushort)((cmd[20] << 8) | cmd[21]);
-                            cmdDto.BarcodeL = (ushort)((cmd[22] << 8) | cmd[23]);
-                            cmdDto.Crc = (ushort)((cmd[24] << 8) | cmd[25]);
+                            LmCmdDto cmdDto = LmCmdDto.Parse(cmd);
 
                             //上一次的命令值
                             LmCmdDto lastCmdDto = new LmCmdDto();
@@ -234,8 +221,8 @@ namespace PlcServer.Jobs
 
                                     await Task.Delay(Settings.ConfigData.DakSimInterval).ConfigureAwait(false);
 
-                                    await _jobHelper.WritePlcTagAsync("Plc1", "SectionNoChked", cmdDto.LayerVal.ToString());
-                                    await _jobHelper.WritePlcTagAsync("Plc1", "ColNoChked", cmdDto.CacheNo.ToString());
+                                    await _jobHelper.WritePlcTagAsync("Plc1", "SectionNoChked", cmdDto.Section.ToString());
+                                    await _jobHelper.WritePlcTagAsync("Plc1", "ColNoChked", cmdDto.Position.ToString());
                                     await _jobHelper.WritePlcTagAsync("Plc1", "BarcodeChked", "20000012");
                                     var cellChkFinishedTag = await _jobHelper.ReadPlcTagAsync("Plc1", "CellChkFinished");
                                     int v = cellChkFinishedTag?.Value == null ? 1 : int.Parse(cellChkFinishedTag.Value) + 1;
@@ -245,8 +232,8 @@ namespace PlcServer.Jobs
 
                                     await Task.Delay(20);
 
-                                    await _jobHelper.WritePlcTagAsync("Plc1", "SectionNoChked", cmdDto.Reserve3.ToString());
-                                    await _jobHelper.WritePlcTagAsync("Plc1", "ColNoChked", cmdDto.BarcodeH.ToString());
+                                    await _jobHelper.WritePlcTagAsync("Plc1", "SectionNoChked", cmdDto.ReservedOrEndSection.ToString());
+                                    await _jobHelper.WritePlcTagAsync("Plc1", "ColNoChked", cmdDto.BarcodeHighOrEndPosition.ToString());
                                     await _jobHelper.WritePlcTagAsync("Plc1", "BarcodeChked", "20000013");
                                     v++;
                                     if (v == 101)

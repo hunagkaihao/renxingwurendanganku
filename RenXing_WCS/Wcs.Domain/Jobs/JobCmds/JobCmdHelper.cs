@@ -201,7 +201,8 @@ public class JobCmdHelper : ISingletonDependency
     /// 获取入库任务目标库位的电气定义的排列层及取档口
     /// </summary>
     /// <param name="taskId"></param>
-    /// <param name="row"></param>
+    /// <param name="column">PLC 密集架物理列号。</param>
+    /// <param name="face">PLC 面号，1 为左、2 为右。</param>
     /// <param name="layer"></param>
     /// <param name="sectNo"></param>
     /// <param name="colNoInSect"></param>
@@ -210,7 +211,8 @@ public class JobCmdHelper : ISingletonDependency
     /// <returns></returns>
     public bool GetPlcCellXYZOfStockInTask(
         int taskId,
-        out ushort row,
+        out ushort column,
+        out ushort face,
         out ushort layer,
         out ushort sectNo,
         out ushort colNoInSect,
@@ -218,7 +220,8 @@ public class JobCmdHelper : ISingletonDependency
         out ushort doorNo,
         out string failedReason)
     {
-        row = 0;
+        column = 0;
+        face = 0;
         layer = 0;
         sectNo = 0;
         colNoInSect = 0;
@@ -286,7 +289,8 @@ public class JobCmdHelper : ISingletonDependency
                 return false;
             }
 
-            row = (ushort)cell.RowForPlc;
+            if (!TryGetPlcRackPosition(cell.Row, out column, out face, out failedReason))
+                return false;
             layer = (ushort)cell.LayerForPlc;
             sectNo = (ushort)cell.SectNoForPlc;
             colNoInSect = (ushort)cell.ColNoInSectForPlc;
@@ -305,7 +309,8 @@ public class JobCmdHelper : ISingletonDependency
     /// 获取移库任务起始库位的电气定义的排列层及取档口
     /// </summary>
     /// <param name="taskId"></param>
-    /// <param name="row"></param>
+    /// <param name="column">PLC 密集架物理列号。</param>
+    /// <param name="face">PLC 面号，1 为左、2 为右。</param>
     /// <param name="layer"></param>
     /// <param name="sectNo"></param>
     /// <param name="colNoInSect"></param>
@@ -314,14 +319,16 @@ public class JobCmdHelper : ISingletonDependency
     /// <returns></returns>
     public bool GetSrcPlcCellXYZOfMoveTask(
         int taskId,
-        out ushort row,
+        out ushort column,
+        out ushort face,
         out ushort layer,
         out ushort sectNo,
         out ushort colNoInSect,
         out int cellSpecsValue,
         out string failedReason)
     {
-        row = 0;
+        column = 0;
+        face = 0;
         layer = 0;
         sectNo = 0;
         colNoInSect = 0;
@@ -379,7 +386,8 @@ public class JobCmdHelper : ISingletonDependency
                 return false;
             }
 
-            row = (ushort)cell.RowForPlc;
+            if (!TryGetPlcRackPosition(cell.Row, out column, out face, out failedReason))
+                return false;
             layer = (ushort)cell.LayerForPlc;
             sectNo = (ushort)cell.SectNoForPlc;
             colNoInSect = (ushort)cell.ColNoInSectForPlc;
@@ -398,7 +406,8 @@ public class JobCmdHelper : ISingletonDependency
     /// 获取移库任务终止库位的电气定义的排列层及取档口
     /// </summary>
     /// <param name="taskId"></param>
-    /// <param name="row"></param>
+    /// <param name="column">PLC 密集架物理列号。</param>
+    /// <param name="face">PLC 面号，1 为左、2 为右。</param>
     /// <param name="layer"></param>
     /// <param name="sectNo"></param>
     /// <param name="colNoInSect"></param>
@@ -407,14 +416,16 @@ public class JobCmdHelper : ISingletonDependency
     /// <returns></returns>
     public bool GetTgtPlcCellXYZOfMoveTask(
         int taskId,
-        out ushort row,
+        out ushort column,
+        out ushort face,
         out ushort layer,
         out ushort sectNo,
         out ushort colNoInSect,
         out int cellSpecsValue,
         out string failedReason)
     {
-        row = 0;
+        column = 0;
+        face = 0;
         layer = 0;
         sectNo = 0;
         colNoInSect = 0;
@@ -472,7 +483,8 @@ public class JobCmdHelper : ISingletonDependency
                 return false;
             }
 
-            row = (ushort)cell.RowForPlc;
+            if (!TryGetPlcRackPosition(cell.Row, out column, out face, out failedReason))
+                return false;
             layer = (ushort)cell.LayerForPlc;
             sectNo = (ushort)cell.SectNoForPlc;
             colNoInSect = (ushort)cell.ColNoInSectForPlc;
@@ -588,7 +600,8 @@ public class JobCmdHelper : ISingletonDependency
     /// 获取出库任务目标库位的电气定义的排列层以及取档口
     /// </summary>
     /// <param name="taskId"></param>
-    /// <param name="row"></param>
+    /// <param name="column">PLC 密集架物理列号。</param>
+    /// <param name="face">PLC 面号，1 为左、2 为右。</param>
     /// <param name="layer"></param>
     /// <param name="sectNo"></param>
     /// <param name="colNoInSect"></param>
@@ -597,7 +610,8 @@ public class JobCmdHelper : ISingletonDependency
     /// <returns></returns>
     public bool GetPlcCellXYZOfStockOutTask(
         int taskId,
-        out ushort row,
+        out ushort column,
+        out ushort face,
         out ushort layer,
         out ushort sectNo,
         out ushort colNoInSect,
@@ -605,7 +619,8 @@ public class JobCmdHelper : ISingletonDependency
         out ushort doorNo,
         out string failedReason)
     {
-        row = 0;
+        column = 0;
+        face = 0;
         layer = 0;
         sectNo = 0;
         colNoInSect = 0;
@@ -673,7 +688,8 @@ public class JobCmdHelper : ISingletonDependency
                 return false;
             }
 
-            row = (ushort)cell.RowForPlc;
+            if (!TryGetPlcRackPosition(cell.Row, out column, out face, out failedReason))
+                return false;
             layer = (ushort)cell.LayerForPlc;
             sectNo = (ushort)cell.SectNoForPlc;
             colNoInSect = (ushort)cell.ColNoInSectForPlc;
@@ -788,13 +804,17 @@ public class JobCmdHelper : ISingletonDependency
     /// 获取盘点任务的PLC定义的排列层
     /// </summary>
     /// <param name="taskId"></param>
-    /// <param name="startRow"></param>
+    /// <param name="startColumn">盘点起点的 PLC 密集架物理列号。</param>
+    /// <param name="startFace">盘点起点的面号，1 为左、2 为右。</param>
+    /// <param name="startRow">起点 PLC 排号，用于反查 DB501 盘点反馈。</param>
     /// <param name="col"></param>
     /// <param name="startLayer"></param>
     /// <param name="failedReason"></param>
     /// <returns></returns>
     public bool GetPlcCellXYZOfCheckTask(
         int taskId,
+        out ushort startColumn,
+        out ushort startFace,
         out ushort startRow,
         out ushort startLayer,
         out ushort startSectNo,
@@ -807,6 +827,8 @@ public class JobCmdHelper : ISingletonDependency
         out int endCellSpecsVal,
         out string failedReason)
     {
+        startColumn = 0;
+        startFace = 0;
         startRow = 0;
         startLayer = 0;
         startSectNo = 0;
@@ -870,6 +892,9 @@ public class JobCmdHelper : ISingletonDependency
                 return false;
             }
 
+            if (!TryGetPlcRackPosition(cell.Row, out startColumn, out startFace, out failedReason))
+                return false;
+
             startRow = (ushort)cell.RowForPlc;
             startLayer = (ushort)cell.LayerForPlc;
             startSectNo = (ushort)cell.SectNoForPlc;
@@ -920,6 +945,13 @@ public class JobCmdHelper : ISingletonDependency
             endSectNo = (ushort)cell.SectNoForPlc;
             endColNoInSect = (ushort)cell.ColNoInSectForPlc;
             endCellSpecsVal = specs.SpecValue;
+
+            // DB500 未提供终点面号，DB501 盘点反馈按同一排、层反查库位。
+            if (sr != er || sl != el || startRow != endRow || startLayer != endLayer)
+            {
+                failedReason = "盘点起点和终点必须在同一面、同一层";
+                return false;
+            }
 
             return true;
         }
@@ -1318,5 +1350,26 @@ public class JobCmdHelper : ISingletonDependency
             failedReason = $"无法判断密集架是否在闭合位置：{isAtPos.errMsg}";
             return false;
         }
+    }
+
+    /// <summary>按密集架配置把业务排号转换成 DB500 的物理列和左右面。</summary>
+    private bool TryGetPlcRackPosition(int row, out ushort column, out ushort face, out string failedReason)
+    {
+        column = 0;
+        face = 0;
+        int rackColumn = _mjjManager.GetMjjColFromWmsCellRow(row);
+        int rackFace = _mjjManager.GetMjjZYNoFromCellRow(row);
+        if (rackColumn < 1 || rackColumn > byte.MaxValue || rackFace < 1 || rackFace > 2)
+        {
+            failedReason = $"库位排号{row}无法映射到有效的密集架列和面";
+            return false;
+        }
+
+        if (!_mjjManager.IsMjjPosCanReach((byte)rackColumn, (byte)rackFace, out failedReason))
+            return false;
+
+        column = (ushort)rackColumn;
+        face = (ushort)rackFace;
+        return true;
     }
 }

@@ -9,7 +9,7 @@ using Wcs.Notifiers;
 using Wcs.PlcTool;
 using Microsoft.Extensions.Logging;
 using System;
-using System.Collections.Generic;
+using System.Buffers.Binary;
 using Volo.Abp.DependencyInjection;
 
 namespace Wcs.Jobs.JobCmds
@@ -74,47 +74,16 @@ namespace Wcs.Jobs.JobCmds
 
             bool ret = _jobCmdHelper.GetPlcCellXYZOfCheckTask(
                 Owner.MyJob.TaskId,
-                out ushort sRow, out ushort sLayer, out ushort sSect, out ushort sColInSect, out int sSpecsVal,
-                out ushort eRow, out ushort eLayer, out ushort eSect, out ushort eColInSect, out int eSpecsVal,
+                out ushort column, out ushort face, out ushort sRow, out ushort sLayer, out ushort sSect, out ushort sColInSect, out int sSpecsVal,
+                out ushort eRow, out _, out ushort eSect, out ushort eColInSect, out int eSpecsVal,
                 out string failedReason);
             if (!ret)
                 return new OpResultInDispatchSvc() { IsOK = false, Message = failedReason };
             if (sSect > byte.MaxValue || eSect > byte.MaxValue || sColInSect > byte.MaxValue || eColInSect > byte.MaxValue)
                 return new OpResultInDispatchSvc() { IsOK = false, Message = "盘点节号和列号超出 PLC 反馈的 Byte 范围（0–255）" };
 
-            List<byte> list = new List<byte>
-            {
-                (byte)((cmdNo & 0xFF00) >> 8),
-                (byte)(cmdNo & 0xFF),
-                (byte)((Owner.MyJob.Id & 0xFF00) >> 8),
-                (byte)(Owner.MyJob.Id & 0xFF),
-                (byte)((sRow & 0xFF00) >> 8),
-                (byte)(sRow & 0xFF),
-                (byte)((sLayer & 0xFF00) >> 8),
-                (byte)(sLayer & 0xFF),
-                (byte)((sSect & 0xFF00) >> 8),
-                (byte)(sSect & 0xFF),
-                (byte)((sColInSect & 0xFF00) >> 8),
-                (byte)(sColInSect & 0xFF),
-                (byte)((sSpecsVal & 0xFF00) >> 8),
-                (byte)(sSpecsVal & 0xFF),
-                (byte)((eRow & 0xFF00) >> 8),
-                (byte)(eRow & 0xFF),
-                (byte)((eLayer & 0xFF00) >> 8),
-                (byte)(eLayer & 0xFF),
-                (byte)((eSect & 0xFF00) >> 8),
-                (byte)(eSect & 0xFF),
-                (byte)((eColInSect & 0xFF00) >> 8),
-                (byte)(eColInSect & 0xFF),
-                (byte)((eSpecsVal & 0xFF00) >> 8),
-                (byte)(eSpecsVal & 0xFF)
-            };
-            // ushort crc = CrcHelper.CreateCrc16Code(list.ToArray(), 40961);
-            ushort crc = 0;
-            list.Add((byte)((crc & 0xFF00) >> 8));
-            list.Add((byte)(crc & 0xFF));
-
-            mCmdValue = list.ToArray();
+            mCmdValue = Db500GantryCommand.Inventory(cmdNo, Owner.MyJob.Id, column, face, sLayer,
+                sSect, sColInSect, sSpecsVal, eRow, eSect, eColInSect, eSpecsVal);
 
             PlcRow = sRow; //盘点第起始库位和终止库位在同一排，同一层上
             PlcLayer = sLayer;
@@ -160,10 +129,10 @@ namespace Wcs.Jobs.JobCmds
                 if (_plcHelper.IsSimulation)
                 {
                     // 使用当前扫描段的实际 PLC 坐标；不从 WMS 账面复制扫描结果。
-                    int startSection = (mCmdValue[8] << 8) | mCmdValue[9];
-                    int startColumn = (mCmdValue[10] << 8) | mCmdValue[11];
-                    int endSection = (mCmdValue[18] << 8) | mCmdValue[19];
-                    int endColumn = (mCmdValue[20] << 8) | mCmdValue[21];
+                    int startSection = BinaryPrimitives.ReadUInt16BigEndian(mCmdValue.AsSpan(Db500GantryCommand.StartSectionOffset));
+                    int startColumn = BinaryPrimitives.ReadUInt16BigEndian(mCmdValue.AsSpan(Db500GantryCommand.StartSectionOffset + sizeof(ushort)));
+                    int endSection = BinaryPrimitives.ReadUInt16BigEndian(mCmdValue.AsSpan(Db500GantryCommand.EndSectionOffset));
+                    int endColumn = BinaryPrimitives.ReadUInt16BigEndian(mCmdValue.AsSpan(Db500GantryCommand.EndSectionOffset + sizeof(ushort)));
                     var cells = _cellRepository.GetListAsync(c => c.RowForPlc == PlcRow && c.LayerForPlc == PlcLayer)
                         .GetAwaiter().GetResult()
                         .Where(c => (c.SectNoForPlc > startSection || c.SectNoForPlc == startSection && c.ColNoInSectForPlc >= startColumn)

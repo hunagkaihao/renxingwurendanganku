@@ -37,7 +37,7 @@ public sealed class LocalPlcSimulation : IDisposable
     {
         _delayMs = Math.Max(50, delayMs);
         _onError = onError;
-        Add("Lm_Cmd", EnumPlcTagType.U8Array, Frame(26));
+        Add("Lm_Cmd", EnumPlcTagType.U8Array, Frame(Db500GantryCommand.FrameLength));
         Add("Lm_Response", EnumPlcTagType.U8Array, Frame(12));
         foreach (string name in new[] { "Lm_State", "Lm_Zero", "Lm_SafePos", "Mjj_SafePos" })
             Add(name, EnumPlcTagType.U8, "1");
@@ -114,7 +114,7 @@ public sealed class LocalPlcSimulation : IDisposable
             if (tag.EndsWith("_Cmd", StringComparison.Ordinal))
             {
                 byte[] frame = Encoding.Latin1.GetBytes(value);
-                int expected = tag == "Lm_Cmd" ? 26 : tag == "Mover_Cmd" ? 8 : 12;
+                int expected = tag == "Lm_Cmd" ? Db500GantryCommand.FrameLength : tag == "Mover_Cmd" ? 8 : 12;
                 if (frame.Length != expected) return false;
                 int command = (frame[0] << 8) | frame[1];
                 bool supported = tag == "Lm_Cmd"
@@ -162,7 +162,7 @@ public sealed class LocalPlcSimulation : IDisposable
         Array.Copy(command.Frame, response, 4);
         response[5] = status;
         if (command.Tag == "Lm_Cmd" && command.Frame[1] != 4)
-            Array.Copy(command.Frame, 20, response, 6, 4);
+            Array.Copy(command.Frame, Db500GantryCommand.BarcodeOffset, response, 6, 4);
         Set(command.Tag.Replace("_Cmd", "_Response"), Encoding.Latin1.GetString(response));
     }
 

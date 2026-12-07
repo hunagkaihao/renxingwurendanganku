@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using Wcs.ConfigTool;
 using Wcs.PlcTool;
 using Wcs.LogTool;
@@ -65,7 +64,7 @@ namespace Wcs.Jobs.JobCmds
 
             //获取按电气定义的目标库位排、列、层，以及取档口
             bool ret = _jobCmdHelper.GetPlcCellXYZOfStockInTask(
-                Owner.MyJob.TaskId, out ushort usRow, out ushort usLayer, out ushort usSectNo,
+                Owner.MyJob.TaskId, out ushort column, out ushort face, out ushort usLayer, out ushort usSectNo,
                 out ushort usColInSect, out int iSpecsValue, out ushort doorCode, out string failedReason);
             if (!ret)
                 return new OpResultInDispatchSvc() { IsOK = false, Message = failedReason };
@@ -82,41 +81,8 @@ namespace Wcs.Jobs.JobCmds
             // 后续传输完整字符串需配套调整 PLC 协议，此处暂时保留 4 字节字段。
             int.TryParse(palletCode, out int iPalletCode);
 
-            ushort hightCode = (ushort)((iPalletCode & 0xffff0000) >> 16);
-            ushort lowCode = (ushort)(iPalletCode & 0xffff);
-
-            List<byte> list = new List<byte>
-            {
-                (byte)((cmdNo & 0xFF00) >> 8),
-                (byte)(cmdNo & 0xFF),
-                (byte)((Owner.MyJob.Id & 0xFF00) >> 8),
-                (byte)(Owner.MyJob.Id & 0xFF),
-                (byte)((usRow & 0xFF00) >> 8),
-                (byte)(usRow & 0xFF),
-                (byte)((usLayer & 0xFF00) >> 8),
-                (byte)(usLayer & 0xFF),
-                (byte)((usSectNo & 0xFF00) >> 8),
-                (byte)(usSectNo & 0xFF),
-                (byte)((usColInSect & 0xFF00) >> 8),
-                (byte)(usColInSect & 0xFF),
-                (byte)((iSpecsValue & 0xFF00) >> 8),
-                (byte)(iSpecsValue & 0xFF),
-                (byte)((CachePos & 0xFF00) >> 8),
-                (byte)(CachePos & 0xFF),
-                (byte)((doorCode & 0xFF00) >> 8),
-                (byte)(doorCode & 0xFF),
-                0, 0,
-                (byte)((hightCode & 0xFF00) >> 8),
-                (byte)(hightCode & 0xFF),
-                (byte)((lowCode & 0xFF00) >> 8),
-                (byte)(lowCode & 0xFF)
-            };
-            // ushort crc = CrcHelper.CreateCrc16Code(list.ToArray(), 40961);
-            ushort crc = 0; //电气没有用到校验
-            list.Add((byte)((crc & 0xFF00) >> 8));
-            list.Add((byte)(crc & 0xFF));
-
-            mCmdValue = list.ToArray();
+            mCmdValue = Db500GantryCommand.Transfer(cmdNo, Owner.MyJob.Id,
+                column, face, usLayer, usSectNo, usColInSect, iSpecsValue, CachePos, doorCode, iPalletCode);
 
             return new OpResultInDispatchSvc() { IsOK = true, Message = null };
         }

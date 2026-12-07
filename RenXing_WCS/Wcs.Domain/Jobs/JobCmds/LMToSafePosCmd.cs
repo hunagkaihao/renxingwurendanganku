@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using Wcs.Dispatch;
 using Wcs.Jobs.JobWorker;
 using Wcs.Jobs.Models;
@@ -51,20 +50,7 @@ namespace Wcs.Jobs.JobCmds
                 return new OpResultInDispatchSvc() { IsOK = false, Message = $"查询龙门回避让位命令信息失败" };
             ushort cmdNo = (ushort)cmd.NodeCmdValue;
 
-            List<byte> list = new List<byte>
-            {
-                (byte)((cmdNo & 0xFF00) >> 8),
-                (byte)(cmdNo & 0xFF),
-                (byte)((Owner.MyJob.Id & 0xFF00) >> 8),
-                (byte)(Owner.MyJob.Id & 0xFF),
-                0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
-            };
-            // ushort crc = CrcHelper.CreateCrc16Code(list.ToArray(), 40961);
-            ushort crc = 0;
-            list.Add((byte)((crc & 0xFF00) >> 8));
-            list.Add((byte)(crc & 0xFF));
-
-            mCmdValue = list.ToArray();
+            mCmdValue = Db500GantryCommand.Motion(cmdNo, Owner.MyJob.Id);
             return new OpResultInDispatchSvc() { IsOK = true, Message = null };
         }
 
