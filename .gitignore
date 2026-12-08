@@ -20,6 +20,7 @@
 **/Thumbs.db
 
 # Local logs and temporary files
+/artifacts/database-local/
 **/*.log
 **/*.tmp
 **/*.temp

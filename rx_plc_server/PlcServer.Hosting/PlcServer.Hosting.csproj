@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="6.0.0" />
+    <ProjectReference Include="..\PlcServer.Core\PlcServer.Core.csproj" />
+    <ProjectReference Include="..\PlcServer.Driver.Siemens\PlcServer.Driver.Siemens.csproj" />
+    <ProjectReference Include="..\PlcServer.Driver.Simulation\PlcServer.Driver.Simulation.csproj" />
+    <ProjectReference Include="..\PlcServer.Jobs\PlcServer.Jobs.csproj" />
+  </ItemGroup>
+</Project>
