@@ -10,18 +10,29 @@ public static class SqliteLogHelper
 {
     private static readonly object locker = new object();
 
-    private static SqliteConnection connection = new SqliteConnection(Settings.Options.SqliteLogConnString);
+    private static readonly SqliteConnection connection = new SqliteConnection(GetLogConnectionString());
+
+    /// <summary>将相对的 SQLite 日志路径解析到 WCS 程序所在目录。</summary>
+    private static string GetLogConnectionString()
+    {
+        var connectionOptions = new SqliteConnectionStringBuilder(Settings.Options.SqliteLogConnString);
+        if (!string.IsNullOrWhiteSpace(connectionOptions.DataSource)
+            && !string.Equals(connectionOptions.DataSource, ":memory:", StringComparison.OrdinalIgnoreCase)
+            && !connectionOptions.DataSource.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+            connectionOptions.DataSource = Path.GetFullPath(connectionOptions.DataSource, AppContext.BaseDirectory);
+
+        return connectionOptions.ToString();
+    }
 
     private static void OpenConnection()
     {
         if (connection.State != System.Data.ConnectionState.Closed)
             return;
 
-        var connectionOptions = new SqliteConnectionStringBuilder(Settings.Options.SqliteLogConnString);
-        if (!string.IsNullOrWhiteSpace(connectionOptions.DataSource)
-            && !string.Equals(connectionOptions.DataSource, ":memory:", StringComparison.OrdinalIgnoreCase))
+        string dataSource = connection.DataSource;
+        if (Path.IsPathFullyQualified(dataSource))
         {
-            var directory = Path.GetDirectoryName(Path.GetFullPath(connectionOptions.DataSource));
+            var directory = Path.GetDirectoryName(dataSource);
             if (!string.IsNullOrWhiteSpace(directory))
                 Directory.CreateDirectory(directory);
         }

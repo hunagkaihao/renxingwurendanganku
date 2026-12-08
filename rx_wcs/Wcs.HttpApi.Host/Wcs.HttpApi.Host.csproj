@@ -26,11 +26,179 @@
     <None Remove="appsettings*.yaml" />
     <Content Include="appsettings*.yaml" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Update="appsettings*.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+    <!-- 项目根目录可能残留旧发布文件。运行时清单由 SDK 从本次构建输出发布。 -->
+    <Content Remove="$(MSBuildProjectName).deps.json;$(MSBuildProjectName).runtimeconfig.json;$(MSBuildProjectName).staticwebassets.endpoints.json" />
+    <None Remove="Autofac.Extensions.DependencyInjection.dll" />
+    <None Remove="Autofac.Extras.DynamicProxy.dll" />
+    <None Remove="Autofac.dll" />
+    <None Remove="Castle.Core.AsyncInterceptor.dll" />
+    <None Remove="Castle.Core.dll" />
+    <None Remove="JetBrains.Annotations.dll" />
+    <None Remove="Microsoft.AspNetCore.Authorization.dll" />
+    <None Remove="Microsoft.AspNetCore.JsonPatch.dll" />
+    <None Remove="Microsoft.AspNetCore.Metadata.dll" />
+    <None Remove="Microsoft.AspNetCore.Mvc.NewtonsoftJson.dll" />
+    <None Remove="Microsoft.AspNetCore.Mvc.Razor.Extensions.dll" />
+    <None Remove="Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation.dll" />
+    <None Remove="Microsoft.AspNetCore.Mvc.Versioning.dll" />
+    <None Remove="Microsoft.AspNetCore.Razor.Language.dll" />
+    <None Remove="Microsoft.Bcl.AsyncInterfaces.dll" />
+    <None Remove="Microsoft.CodeAnalysis.CSharp.dll" />
+    <None Remove="Microsoft.CodeAnalysis.Razor.dll" />
+    <None Remove="Microsoft.CodeAnalysis.dll" />
+    <None Remove="Microsoft.Data.Sqlite.dll" />
+    <None Remove="Microsoft.EntityFrameworkCore.Abstractions.dll" />
+    <None Remove="Microsoft.EntityFrameworkCore.Relational.dll" />
+    <None Remove="Microsoft.EntityFrameworkCore.Sqlite.dll" />
+    <None Remove="Microsoft.EntityFrameworkCore.dll" />
+    <None Remove="Microsoft.Extensions.Caching.Memory.dll" />
+    <None Remove="Microsoft.Extensions.Configuration.EnvironmentVariables.dll" />
+    <None Remove="Microsoft.Extensions.Configuration.UserSecrets.dll" />
+    <None Remove="Microsoft.Extensions.DependencyInjection.dll" />
+    <None Remove="Microsoft.Extensions.DependencyModel.dll" />
+    <None Remove="Microsoft.Extensions.FileProviders.Embedded.dll" />
+    <None Remove="Microsoft.Extensions.Hosting.Systemd.dll" />
+    <None Remove="Microsoft.Extensions.Localization.Abstractions.dll" />
+    <None Remove="Microsoft.Extensions.Localization.dll" />
+    <None Remove="Microsoft.Extensions.Logging.Abstractions.dll" />
+    <None Remove="Microsoft.OpenApi.dll" />
+    <None Remove="MySqlConnector.dll" />
+    <None Remove="NUglify.dll" />
+    <None Remove="NetEscapades.Configuration.Yaml.dll" />
+    <None Remove="Newtonsoft.Json.Bson.dll" />
+    <None Remove="Newtonsoft.Json.dll" />
+    <None Remove="Nito.AsyncEx.Context.dll" />
+    <None Remove="Nito.AsyncEx.Coordination.dll" />
+    <None Remove="Nito.AsyncEx.Tasks.dll" />
+    <None Remove="Nito.Collections.Deque.dll" />
+    <None Remove="Nito.Disposables.dll" />
+    <None Remove="Pipelines.Sockets.Unofficial.dll" />
+    <None Remove="PlcServer.Cache.dll" />
+    <None Remove="PlcServer.Cache.pdb" />
+    <None Remove="PlcServer.Core.dll" />
+    <None Remove="PlcServer.Core.pdb" />
+    <None Remove="PlcServer.Defines.dll" />
+    <None Remove="PlcServer.Defines.pdb" />
+    <None Remove="PlcServer.Devices.dll" />
+    <None Remove="PlcServer.Devices.pdb" />
+    <None Remove="PlcServer.Driver.Base.dll" />
+    <None Remove="PlcServer.Driver.Base.pdb" />
+    <None Remove="PlcServer.Driver.Siemens.dll" />
+    <None Remove="PlcServer.Driver.Siemens.pdb" />
+    <None Remove="PlcServer.Driver.Simulation.dll" />
+    <None Remove="PlcServer.Driver.Simulation.pdb" />
+    <None Remove="PlcServer.Hosting.dll" />
+    <None Remove="PlcServer.Hosting.pdb" />
+    <None Remove="PlcServer.Jobs.dll" />
+    <None Remove="PlcServer.Jobs.pdb" />
+    <None Remove="Pomelo.EntityFrameworkCore.MySql.dll" />
+    <None Remove="RestSharp.dll" />
+    <None Remove="SQLitePCLRaw.batteries_v2.dll" />
+    <None Remove="SQLitePCLRaw.core.dll" />
+    <None Remove="SQLitePCLRaw.provider.e_sqlite3.dll" />
+    <None Remove="Serilog.Extensions.Logging.dll" />
+    <None Remove="Serilog.Sinks.Console.dll" />
+    <None Remove="Serilog.dll" />
+    <None Remove="Shared.dll" />
+    <None Remove="Shared.pdb" />
+    <None Remove="StackExchange.Redis.dll" />
+    <None Remove="Swashbuckle.AspNetCore.Swagger.dll" />
+    <None Remove="Swashbuckle.AspNetCore.SwaggerGen.dll" />
+    <None Remove="Swashbuckle.AspNetCore.SwaggerUI.dll" />
+    <None Remove="System.Configuration.ConfigurationManager.dll" />
+    <None Remove="System.Diagnostics.DiagnosticSource.dll" />
+    <None Remove="System.Linq.Dynamic.Core.dll" />
+    <None Remove="System.Security.Cryptography.ProtectedData.dll" />
+    <None Remove="System.Security.Permissions.dll" />
+    <None Remove="System.Text.Encodings.Web.dll" />
+    <None Remove="System.Text.Json.dll" />
+    <None Remove="TimeZoneConverter.dll" />
+    <None Remove="Volo.Abp.ApiVersioning.Abstractions.dll" />
+    <None Remove="Volo.Abp.AspNetCore.Mvc.Contracts.dll" />
+    <None Remove="Volo.Abp.AspNetCore.Mvc.dll" />
+    <None Remove="Volo.Abp.AspNetCore.dll" />
+    <None Remove="Volo.Abp.Auditing.Contracts.dll" />
+    <None Remove="Volo.Abp.Auditing.dll" />
+    <None Remove="Volo.Abp.Authorization.Abstractions.dll" />
+    <None Remove="Volo.Abp.Authorization.dll" />
+    <None Remove="Volo.Abp.AutoMapper.dll" />
+    <None Remove="Volo.Abp.Autofac.dll" />
+    <None Remove="Volo.Abp.BackgroundWorkers.dll" />
+    <None Remove="Volo.Abp.Castle.Core.dll" />
+    <None Remove="Volo.Abp.Core.dll" />
+    <None Remove="Volo.Abp.Data.dll" />
+    <None Remove="Volo.Abp.Ddd.Application.Contracts.dll" />
+    <None Remove="Volo.Abp.Ddd.Application.dll" />
+    <None Remove="Volo.Abp.Ddd.Domain.dll" />
+    <None Remove="Volo.Abp.DistributedLocking.Abstractions.dll" />
+    <None Remove="Volo.Abp.EntityFrameworkCore.MySQL.dll" />
+    <None Remove="Volo.Abp.EntityFrameworkCore.Sqlite.dll" />
+    <None Remove="Volo.Abp.EntityFrameworkCore.dll" />
+    <None Remove="Volo.Abp.EventBus.Abstractions.dll" />
+    <None Remove="Volo.Abp.EventBus.dll" />
+    <None Remove="Volo.Abp.ExceptionHandling.dll" />
+    <None Remove="Volo.Abp.Features.dll" />
+    <None Remove="Volo.Abp.GlobalFeatures.dll" />
+    <None Remove="Volo.Abp.Guids.dll" />
+    <None Remove="Volo.Abp.Http.Abstractions.dll" />
+    <None Remove="Volo.Abp.Http.dll" />
+    <None Remove="Volo.Abp.Json.dll" />
+    <None Remove="Volo.Abp.Localization.Abstractions.dll" />
+    <None Remove="Volo.Abp.Localization.dll" />
+    <None Remove="Volo.Abp.Minify.dll" />
+    <None Remove="Volo.Abp.MultiTenancy.dll" />
+    <None Remove="Volo.Abp.ObjectExtending.dll" />
+    <None Remove="Volo.Abp.ObjectMapping.dll" />
+    <None Remove="Volo.Abp.Security.dll" />
+    <None Remove="Volo.Abp.Settings.dll" />
+    <None Remove="Volo.Abp.Specifications.dll" />
+    <None Remove="Volo.Abp.Swashbuckle.dll" />
+    <None Remove="Volo.Abp.Threading.dll" />
+    <None Remove="Volo.Abp.Timing.dll" />
+    <None Remove="Volo.Abp.UI.Navigation.dll" />
+    <None Remove="Volo.Abp.UI.dll" />
+    <None Remove="Volo.Abp.Uow.dll" />
+    <None Remove="Volo.Abp.Validation.Abstractions.dll" />
+    <None Remove="Volo.Abp.Validation.dll" />
+    <None Remove="Volo.Abp.VirtualFileSystem.dll" />
+    <None Remove="Wcs.Application.Contracts.dll" />
+    <None Remove="Wcs.Application.Contracts.pdb" />
+    <None Remove="Wcs.Application.dll" />
+    <None Remove="Wcs.Application.pdb" />
+    <None Remove="Wcs.BackGroundJob.dll" />
+    <None Remove="Wcs.BackGroundJob.pdb" />
+    <None Remove="Wcs.Domain.Shared.dll" />
+    <None Remove="Wcs.Domain.Shared.pdb" />
+    <None Remove="Wcs.Domain.dll" />
+    <None Remove="Wcs.Domain.pdb" />
+    <None Remove="Wcs.EntityFrameworkCore.dll" />
+    <None Remove="Wcs.EntityFrameworkCore.pdb" />
+    <None Remove="Wcs.HttpApi.Host.dll" />
+    <None Remove="Wcs.HttpApi.Host.exe" />
+    <None Remove="Wcs.HttpApi.Host.pdb" />
+    <None Remove="Wcs.HttpApi.dll" />
+    <None Remove="Wcs.HttpApi.pdb" />
+    <None Remove="Wcs.Tools.dll" />
+    <None Remove="Wcs.Tools.pdb" />
+    <None Remove="YamlDotNet.dll" />
+    <None Remove="log4net.dll" />
   </ItemGroup>
 
   <ItemGroup>
     <_ContentIncludedByDefault Remove="publish\appsettings.Development.json" />
     <_ContentIncludedByDefault Remove="publish\appsettings.json" />
   </ItemGroup>
+
+  <!-- 发布到项目根目录会使 web.config 的源文件与输出文件重叠。 -->
+  <Target Name="CheckWcsPublishDirectory" BeforeTargets="PrepareForPublish;_DeletePublishIntermediateOutputPath;_TransformWebConfig">
+    <PropertyGroup>
+      <_WcsProjectDirectory>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)'))</_WcsProjectDirectory>
+      <_WcsPublishDirectory Condition="'$(PublishDir)' != ''">$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(PublishDir)'))</_WcsPublishDirectory>
+      <_WcsPublishUrlDirectory Condition="'$(PublishUrl)' != ''">$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(PublishUrl)'))</_WcsPublishUrlDirectory>
+      <_WcsPublishStagingDirectory Condition="'$(PublishIntermediateOutputPath)' != ''">$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(PublishIntermediateOutputPath)'))</_WcsPublishStagingDirectory>
+    </PropertyGroup>
+    <Error Condition="'$(_WcsPublishDirectory)' == '$(_WcsProjectDirectory)' Or '$(_WcsPublishUrlDirectory)' == '$(_WcsProjectDirectory)' Or '$(_WcsPublishStagingDirectory)' == '$(_WcsProjectDirectory)'"
+           Text="WCS 不能发布到项目根目录。请选择独立的发布输出目录，避免覆盖 web.config 和项目文件。" />
+  </Target>
 
 </Project>

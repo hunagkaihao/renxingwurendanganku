@@ -55,8 +55,8 @@ Wcs:
   HubCliMethod_UpdateUndoneOrders: "UpdateUndoneOrders"
   # SignalR 客户端接收 WCS 调度状态的方法名。
   HubCliMethod_UpdateWcsStatus: "UpdateWcsStatus"
-  # SQLite 日志数据库连接字符串，供 SqliteLogHelper 使用。
-  SqliteLogConnString: "Data Source=D:\\Log\\wcs\\wcslog.db"
+  # SQLite 日志路径相对于 WCS 程序目录，首次打开时自动创建 Log 文件夹。
+  SqliteLogConnString: "Data Source=Log/wcslog.db"
   # 日志清理任务的再次执行间隔，单位：毫秒；服务启动后首次约 5 秒执行。
   LogClearInterval: 86400000
 
