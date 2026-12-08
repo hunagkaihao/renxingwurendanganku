@@ -15,6 +15,16 @@ public static class Db500GantryCommand
     /// <summary>出入库命令中条码的起始偏移，单位为字节。</summary>
     public const int BarcodeOffset = 22;
 
+    /// <summary>按 PLC 物理列和面取得 DB500 产品号。面号 1 为左、2 为右。</summary>
+    public static int ProductNumberForRack(ushort column, ushort face)
+    {
+        // 第 1、2 列存放膜料，第 13 列以左右面划分两个粒料区。
+        if (column <= 2)
+            return 1;
+
+        return column < 13 || (column == 13 && face == 1) ? 2 : 3;
+    }
+
     /// <summary>生成回零或回避让位命令，未使用的字段填零。</summary>
     public static byte[] Motion(ushort function, int jobId) =>
         Pack(function, jobId, column: 0, face: 0, layer: 0, section: 0, position: 0, product: 0,

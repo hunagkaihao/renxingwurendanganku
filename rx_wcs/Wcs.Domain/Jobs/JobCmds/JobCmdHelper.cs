@@ -294,7 +294,7 @@ public class JobCmdHelper : ISingletonDependency
             layer = (ushort)cell.LayerForPlc;
             sectNo = (ushort)cell.SectNoForPlc;
             colNoInSect = (ushort)cell.ColNoInSectForPlc;
-            cellSpecsValue = specs.SpecValue;
+            cellSpecsValue = Db500GantryCommand.ProductNumberForRack(column, face);
 
             return true;
         }
@@ -391,7 +391,7 @@ public class JobCmdHelper : ISingletonDependency
             layer = (ushort)cell.LayerForPlc;
             sectNo = (ushort)cell.SectNoForPlc;
             colNoInSect = (ushort)cell.ColNoInSectForPlc;
-            cellSpecsValue = specs.SpecValue;
+            cellSpecsValue = Db500GantryCommand.ProductNumberForRack(column, face);
 
             return true;
         }
@@ -488,7 +488,7 @@ public class JobCmdHelper : ISingletonDependency
             layer = (ushort)cell.LayerForPlc;
             sectNo = (ushort)cell.SectNoForPlc;
             colNoInSect = (ushort)cell.ColNoInSectForPlc;
-            cellSpecsValue = specs.SpecValue;
+            cellSpecsValue = Db500GantryCommand.ProductNumberForRack(column, face);
 
             return true;
         }
@@ -693,7 +693,7 @@ public class JobCmdHelper : ISingletonDependency
             layer = (ushort)cell.LayerForPlc;
             sectNo = (ushort)cell.SectNoForPlc;
             colNoInSect = (ushort)cell.ColNoInSectForPlc;
-            cellSpecsValue = specs.SpecValue;
+            cellSpecsValue = Db500GantryCommand.ProductNumberForRack(column, face);
 
             return true;
         }
@@ -899,7 +899,7 @@ public class JobCmdHelper : ISingletonDependency
             startLayer = (ushort)cell.LayerForPlc;
             startSectNo = (ushort)cell.SectNoForPlc;
             startColNoInSect = (ushort)cell.ColNoInSectForPlc;
-            startCellSpecsVal = specs.SpecValue;
+            startCellSpecsVal = Db500GantryCommand.ProductNumberForRack(startColumn, startFace);
 
             sections = endNodeCode.Split("-");
             if (sections.Length != 3)
@@ -944,8 +944,6 @@ public class JobCmdHelper : ISingletonDependency
             endLayer = (ushort)cell.LayerForPlc;
             endSectNo = (ushort)cell.SectNoForPlc;
             endColNoInSect = (ushort)cell.ColNoInSectForPlc;
-            endCellSpecsVal = specs.SpecValue;
-
             // DB500 未提供终点面号，DB501 盘点反馈按同一排、层反查库位。
             if (sr != er || sl != el || startRow != endRow || startLayer != endLayer)
             {
@@ -953,6 +951,7 @@ public class JobCmdHelper : ISingletonDependency
                 return false;
             }
 
+            endCellSpecsVal = startCellSpecsVal;
             return true;
         }
         catch (Exception ex)
