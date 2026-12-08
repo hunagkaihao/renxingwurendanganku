@@ -14,7 +14,7 @@ App:
 # 业务数据库连接配置；连接信息包含凭据，请勿提交或公开。
 ConnectionStrings:
   # 默认 MySQL 连接字符串，供 ABP/EF Core 及 EF 设计时工厂使用。
-  Default: "Server=127.0.0.1;Port=3306;Database=WcsGDDb;Uid=root;Pwd=root;SslMode=None;AllowPublicKeyRetrieval=True;"
+  Default: "Server=127.0.0.1;Port=3306;Database=rxwcs;Uid=root;Pwd=root;SslMode=None;AllowPublicKeyRetrieval=True;"
 
 # 认证服务相关配置；当前 Host 显式读取 Authority 和 SwaggerClientId 用于 Swagger OAuth。
 AuthServer:
