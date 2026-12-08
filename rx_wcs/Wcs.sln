@@ -25,27 +25,27 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Wcs.BackGroundJob", "Wcs.Ba
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "PLCServer", "PLCServer", "{D9573335-F2CD-8860-0A20-69066B3295C6}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcServer.Cache", "..\RenXing_PLCServer\PlcServer.Cache\PlcServer.Cache.csproj", "{5FA239D8-8E70-46BD-8968-7B1623BB193A}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcServer.Cache", "..\rx_plc_server\PlcServer.Cache\PlcServer.Cache.csproj", "{5FA239D8-8E70-46BD-8968-7B1623BB193A}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcServer.Devices", "..\RenXing_PLCServer\PlcServer.Devices\PlcServer.Devices.csproj", "{9305B05A-D0B5-4039-8C9E-819558C643FA}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcServer.Devices", "..\rx_plc_server\PlcServer.Devices\PlcServer.Devices.csproj", "{9305B05A-D0B5-4039-8C9E-819558C643FA}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shared", "..\RenXing_PLCServer\Shared\Shared.csproj", "{C2673382-2D8F-4D3D-83CD-57A8E5AAE703}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shared", "..\rx_plc_server\Shared\Shared.csproj", "{C2673382-2D8F-4D3D-83CD-57A8E5AAE703}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcServer.Core", "..\RenXing_PLCServer\PlcServer.Core\PlcServer.Core.csproj", "{D08BF81B-2A8F-4D1E-9BDF-5CC262EBCC3B}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcServer.Core", "..\rx_plc_server\PlcServer.Core\PlcServer.Core.csproj", "{D08BF81B-2A8F-4D1E-9BDF-5CC262EBCC3B}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcServer.Defines", "..\RenXing_PLCServer\PlcServer.Defines\PlcServer.Defines.csproj", "{3C77FD78-AA0B-4123-8CFA-918AD7B9AA2B}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcServer.Defines", "..\rx_plc_server\PlcServer.Defines\PlcServer.Defines.csproj", "{3C77FD78-AA0B-4123-8CFA-918AD7B9AA2B}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcServer.Driver.Base", "..\RenXing_PLCServer\PlcServer.Driver.Base\PlcServer.Driver.Base.csproj", "{4B54A754-6954-4504-8115-2CF57228C84E}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcServer.Driver.Base", "..\rx_plc_server\PlcServer.Driver.Base\PlcServer.Driver.Base.csproj", "{4B54A754-6954-4504-8115-2CF57228C84E}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcServer.Driver.Siemens", "..\RenXing_PLCServer\PlcServer.Driver.Siemens\PlcServer.Driver.Siemens.csproj", "{FC3D1945-0CCE-4715-A018-B6E0F28AC7CE}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcServer.Driver.Siemens", "..\rx_plc_server\PlcServer.Driver.Siemens\PlcServer.Driver.Siemens.csproj", "{FC3D1945-0CCE-4715-A018-B6E0F28AC7CE}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcServer.Driver.Simulation", "..\RenXing_PLCServer\PlcServer.Driver.Simulation\PlcServer.Driver.Simulation.csproj", "{A34354BD-8108-4407-BBF2-D66783785C33}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcServer.Driver.Simulation", "..\rx_plc_server\PlcServer.Driver.Simulation\PlcServer.Driver.Simulation.csproj", "{A34354BD-8108-4407-BBF2-D66783785C33}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcServer.Hosting", "..\RenXing_PLCServer\PlcServer.Hosting\PlcServer.Hosting.csproj", "{6257D29A-CA85-4CF5-89F0-21108813E1BF}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcServer.Hosting", "..\rx_plc_server\PlcServer.Hosting\PlcServer.Hosting.csproj", "{6257D29A-CA85-4CF5-89F0-21108813E1BF}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcServer.Jobs", "..\RenXing_PLCServer\PlcServer.Jobs\PlcServer.Jobs.csproj", "{A444035C-190F-43C8-AD2D-68ED308D7838}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcServer.Jobs", "..\rx_plc_server\PlcServer.Jobs\PlcServer.Jobs.csproj", "{A444035C-190F-43C8-AD2D-68ED308D7838}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcServer.Server", "..\RenXing_PLCServer\PlcServer.Server\PlcServer.Server.csproj", "{511CBEE5-52B2-48ED-BBF0-6FE9F7CE6940}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcServer.Server", "..\rx_plc_server\PlcServer.Server\PlcServer.Server.csproj", "{511CBEE5-52B2-48ED-BBF0-6FE9F7CE6940}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution

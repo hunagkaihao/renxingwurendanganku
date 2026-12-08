@@ -15,7 +15,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\RenXing_PLCServer\PlcServer.Hosting\PlcServer.Hosting.csproj" />
+    <ProjectReference Include="..\..\rx_plc_server\PlcServer.Hosting\PlcServer.Hosting.csproj" />
     <ProjectReference Include="..\Wcs.Application\Wcs.Application.csproj" />
     <ProjectReference Include="..\Wcs.BackgroundJob\Wcs.BackGroundJob.csproj" />
     <ProjectReference Include="..\Wcs.EntityFrameworkCore\Wcs.EntityFrameworkCore.csproj" />
