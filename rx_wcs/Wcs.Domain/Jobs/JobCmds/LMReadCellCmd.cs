@@ -114,6 +114,7 @@ namespace Wcs.Jobs.JobCmds
 
                 string command = System.Text.Encoding.GetEncoding(28591).GetString(mCmdValue);
                 string cmdForLog = string.Join(',', mCmdValue);
+                string action = $"龙门盘点（{nameof(LMReadCellCmd)}.{nameof(SendCmdValue)}）";
 
                 if (_checkMessage == null)
                 {
@@ -137,10 +138,10 @@ namespace Wcs.Jobs.JobCmds
                             && (c.SectNoForPlc < endSection || c.SectNoForPlc == endSection && c.ColNoInSectForPlc <= endColumn))
                         .OrderBy(c => c.SectNoForPlc).ThenBy(c => c.ColNoInSectForPlc)
                         .Select(c => (c.SectNoForPlc, c.ColNoInSectForPlc)).ToList();
-                    ret = _plcHelper.WriteSimulatedCheck(plcName, cmdTagName, command, cells);
+                    ret = _plcHelper.WriteSimulatedCheck(plcName, cmdTagName, command, cells, action);
                 }
                 else
-                    ret = _plcHelper.WritePlcTag(plcName, cmdTagName, command);
+                    ret = _plcHelper.WritePlcTag(plcName, cmdTagName, command, action);
                 if (!ret)
                     return new OpResultInDispatchSvc() { IsOK = false, Message = $"向{plcName}.{cmdTagName}发送指令{cmdForLog}失败" };
 

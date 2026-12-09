@@ -61,7 +61,8 @@ public class DeviceController : WcsController, IDeviceService
                 return new ResponseDto() { success = false, message = $"龙门节点 13001 的命令点位 {node.CmdTagName} 无效" };
 
             string command = Encoding.Latin1.GetString(Db500GantryCommand.ManualHome());
-            bool ret = _PlcService.WritePlcTag(sects[0], sects[1], command);
+            bool ret = _PlcService.WritePlcTag(sects[0], sects[1], command,
+                action: $"龙门手动回零（{nameof(DeviceController)}.{nameof(ArmHome)}）");
             if (!ret)
                 return new ResponseDto() { success = false, message = $"向 {node.CmdTagName} 发送回零指令失败" };
 
@@ -79,7 +80,8 @@ public class DeviceController : WcsController, IDeviceService
         try
         {
             // 向PLC的Reset_Command点位写入true
-            bool ret = _PlcService.WritePlcTag("Plc1", "Reset_Command", "True");
+            bool ret = _PlcService.WritePlcTag("Plc1", "Reset_Command", "True",
+                action: $"设备手动复位（{nameof(DeviceController)}.{nameof(ResetCommand)}）");
             if (!ret)
                 return new ResponseDto() { success = false, message = "向PLC写入复位命令失败" };
 

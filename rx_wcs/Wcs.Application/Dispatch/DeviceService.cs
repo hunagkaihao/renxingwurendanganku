@@ -80,7 +80,8 @@ public class DeviceService : WcsAppService, IDeviceService
         try
         {
             doorCode = _doorCodes.RequireDoor(doorCode);
-            bool ret = _plcHelper.WritePlcTag("Plc1", $"Cmd_{doorCode}", "True");
+            bool ret = _plcHelper.WritePlcTag("Plc1", $"Cmd_{doorCode}", "True",
+                action: $"手动开取档口（{nameof(DeviceService)}.{nameof(OpenDoorAsync)}）");
             if (!ret)
                 return new ResponseDto() { success = false, message = $"向 Plc1.Cmd_{doorCode} 发送开门指令失败" };
 

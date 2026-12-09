@@ -113,7 +113,8 @@ namespace Wcs.Jobs.JobCmds
                 string command = System.Text.Encoding.GetEncoding(28591).GetString(mCmdValue);
                 string cmdForLog = string.Join(',', mCmdValue);
 
-                ret = _plcHelper.WritePlcTag(plcName, tagName, command);
+                ret = _plcHelper.WritePlcTag(plcName, tagName, command,
+                    action: $"龙门出库放货（{nameof(LMOutPlaceCmd)}.{nameof(SendCmdValue)}）");
                 if (!ret)
                     return new OpResultInDispatchSvc() { IsOK = false, Message = $"向{plcName}.{tagName}发送指令{cmdForLog}失败" };
 

@@ -79,7 +79,8 @@ namespace Wcs.Jobs.JobCmds
                 string command = System.Text.Encoding.GetEncoding(28591).GetString(mCmdValue);
                 string cmdForLog = string.Join(',', mCmdValue);
 
-                ret = _plcHelper.WritePlcTag(plcName, cmdTagName, command);
+                ret = _plcHelper.WritePlcTag(plcName, cmdTagName, command,
+                    action: $"龙门调度回零（{nameof(LMToZeroPosCmd)}.{nameof(SendCmdValue)}）");
                 if (!ret)
                     return new OpResultInDispatchSvc() { IsOK = false, Message = $"向{plcName}.{cmdTagName}发送指令{cmdForLog}失败" };
 
