@@ -8,7 +8,6 @@ using Wcs.Dispatch;
 using Wcs.Jobs.Models;
 using Wcs.Log;
 using Wcs.LogTool;
-using Wcs.Mjj;
 using Wcs.Nodes.Models;
 using Wcs.PlcMonitor;
 using Wcs.Station;
@@ -24,7 +23,6 @@ public class WcsApplicationAutoMapperProfile : Profile
          * into multiple profile classes for a better organization. */
          CreateMap<MonitorValue, MonitorDto>();
          CreateMap<StationInfo, StationInfoDto>();
-         CreateMap<MjjStatus, MjjStatusDto>();
          CreateMap<DispatchCell, DispatchCellDto>();
          CreateMap<OrderInRedis, OrderInfoDto>();
          CreateMap<SqliteLogItem, LogDto>();

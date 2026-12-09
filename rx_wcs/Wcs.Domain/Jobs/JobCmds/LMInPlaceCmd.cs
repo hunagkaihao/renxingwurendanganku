@@ -27,8 +27,6 @@ namespace Wcs.Jobs.JobCmds
         private readonly JobCmdHelper _jobCmdHelper;
 
         private byte[] mCmdValue;
-        private byte MjjColNo = 255;
-        private byte MjjZYNo = 255;
         private byte CachePos = 255;
 
         public LMInPlaceCmd(

@@ -29,8 +29,6 @@ namespace Wcs.Jobs.JobCmds
         private readonly CheckMsgQHelper _checkMsgQHelper;
 
         private byte[] mCmdValue;
-        private byte MjjColNo = 255;
-        private byte MjjZYNo = 255;
         private ushort PlcRow = 255; //Plc定义的盘点排
         private ushort PlcLayer = 255; //Plc定义的盘点层     
 

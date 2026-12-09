@@ -14,10 +14,6 @@ public static class WcsConsts
 
     public const string StationNotifierTmpChannelName = "Station.NotifierTemp"; //站点通知器暂存通道名称
 
-    public const string MjjCmdChannel = "Mjj.Cmd"; //向密集架服务发送指令的通道名称
-
-    public const string MjjStatusChannel = "Mjj.Status"; //获取密集架服务状态的通道名称
-
     public const string UnFinishedDispatchOrderCodeChannel = "DispatchSvr.OrderCodeNotDone"; //未完成的订单号
 
     public const string DispatchOrderChannel = "DispatchSvr.Order"; //订单信息，包括未完成和已完成的

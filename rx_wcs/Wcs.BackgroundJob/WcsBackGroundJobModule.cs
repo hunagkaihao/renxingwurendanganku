@@ -2,7 +2,6 @@ using Wcs.Conditions;
 using Wcs.Dispatch;
 using Wcs.Jobs.CheckBgJob;
 using Wcs.Log;
-using Wcs.Mjj;
 using Wcs.Orders;
 using Wcs.PlcMonitor;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,7 +21,6 @@ public class WcsBackGroundJobModule : AbpModule
         context.Services.AddHostedService<DoorConfigurationJob>();
         context.Services.AddHostedService<DispatchCoreJob>();
         context.Services.AddHostedService<PlcMonitorJob>();
-        context.Services.AddHostedService<MjjMonitorJob>();
         context.Services.AddHostedService<ConditionMonitorJob>();
         context.Services.AddHostedService<OrderCntManageJob>();
         context.Services.AddHostedService<LogCntManageJob>();

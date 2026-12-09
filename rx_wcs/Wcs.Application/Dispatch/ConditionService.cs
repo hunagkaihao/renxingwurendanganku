@@ -43,15 +43,6 @@ public class ConditionService : WcsAppService, IConditionService
             //    await _conditionManager.CreateDispatchCondition("Plc1.Lm_SafePos", "PLC", "龙门避让位"));
             //await CurrentUnitOfWork.SaveChangesAsync().ConfigureAwait(false);
 
-            //await _conditionRepository.InsertAsync(
-            //    await _conditionManager.CreateDispatchCondition("IsPower", "Mjj.Status", "密集架是否上电"));
-            //await CurrentUnitOfWork.SaveChangesAsync().ConfigureAwait(false);
-
-            //await _conditionRepository.InsertAsync(
-            //    await _conditionManager.CreateDispatchCondition("ColumnStatus", "Mjj.Status", "密集架列状态"));
-            //await CurrentUnitOfWork.SaveChangesAsync().ConfigureAwait(false);
-
-
             return new ResponseDto(){ success = true, message = "添加成功" };
         }
         catch(Exception ex)

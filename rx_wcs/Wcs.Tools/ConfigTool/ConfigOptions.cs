@@ -9,12 +9,6 @@ namespace Wcs.ConfigTool
         public int CycleTime { get; set; }
     }
 
-    public class MjjAvoidPos
-    {
-        public string LmTarget { get; set; } = string.Empty;
-        public byte MjjAvoidCol { get; set; } = 0;
-        public byte MjjAvoidZY { get; set; } = 0;
-    }
     public class User
     {
         public string Name { get; set; } = string.Empty;
@@ -35,7 +29,6 @@ namespace Wcs.ConfigTool
     {
         public string BaseUrl { get; set; } = string.Empty;
 
-        public string HubCliMethod_UpdateMjjStatus { get; set; } = string.Empty;
         public string HubCliMethod_UpdatePlcTags { get; set; } = string.Empty;
         public string HubCliMethod_UpdateUndoneOrders { get; set; } = string.Empty;
         public string HubCliMethod_UpdateWcsStatus { get; set; } = string.Empty;
@@ -79,12 +72,6 @@ namespace Wcs.ConfigTool
         public int MjjColCnt { get; set; } = 0;
         public string MjjFixColPos { get; set; } = string.Empty;
         public bool MjjFixColAvailable { get; set; } = false;
-        public int MjjColCntLeftOfFixCol { get; set; } = 0;
-        public int MjjColCntRightOfFixCol { get; set; } = 0;
-        public int MjjOperateTimeout { get; set; } = 0;
-
-        public bool MjjNeedAvoidLm { get; set; } = false;
-        public List<MjjAvoidPos> MjjAvoidLmPos { get; set; } = new List<MjjAvoidPos>();
 
         public List<TestItem> Test { get; set; } = new List<TestItem>();
 

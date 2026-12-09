@@ -1,11 +1,8 @@
 using System;
-using System.Collections.Generic;
-using System.Threading;
 using Wcs.Caches;
 using Wcs.Caches.Models;
 using Wcs.Cells;
 using Wcs.Cells.Models;
-using Wcs.Conditions;
 using Wcs.ConfigTool;
 using Wcs.DahSpecss;
 using Wcs.DahSpecss.Models;
@@ -16,8 +13,6 @@ using Wcs.Nodes.Models;
 using Wcs.Orders;
 using Wcs.Orders.Models;
 using Wcs.PlcTool;
-using Wcs.Processes;
-using Wcs.Processes.Models;
 using Wcs.Tasks;
 using Wcs.Tasks.Models;
 using Microsoft.Extensions.Options;
@@ -34,10 +29,7 @@ public class JobCmdHelper : ISingletonDependency
     private readonly IDahSpecsRepository _dahSpecsRepository;
     private readonly CacheManager _cacheManager;
     private readonly NodeManager _nodeManager;
-    private readonly ConditionManager _conditionManager;
     private readonly MjjManager _mjjManager;
-    private readonly ProcessManager _processManager;
-    private readonly PlcHelper _plcHelper;
 
     public JobCmdHelper(
         IOptions<ConfigOptions> options,
@@ -47,10 +39,7 @@ public class JobCmdHelper : ISingletonDependency
         IDahSpecsRepository dahSpecsRepository,
         CacheManager cacheManager,
         NodeManager nodeManager,
-        ConditionManager conditionManager,
-        MjjManager mjjManager,
-        ProcessManager processManager,
-        PlcHelper plcHelper)
+        MjjManager mjjManager)
     {
         _options = options;
         _orderManager = orderManager;
@@ -59,142 +48,7 @@ public class JobCmdHelper : ISingletonDependency
         _dahSpecsRepository = dahSpecsRepository;
         _cacheManager = cacheManager;
         _nodeManager = nodeManager;
-        _conditionManager = conditionManager;
         _mjjManager = mjjManager;
-        _processManager = processManager;
-        _plcHelper = plcHelper;
-    }
-
-    /// <summary>
-    /// 龙门到指定的取档口取放档案时，相应的密集架避让配置是否正确，并输出正确的避让列和左右值
-    /// </summary>
-    /// <param name="doorCode">取档口</param>
-    /// <param name="mjjCol">密集架避让列</param>
-    /// <param name="zyNo">密集架避让列左右值</param>
-    /// <param name="failedReason">获取失败时的原因</param>
-    /// <returns>true：获取成功，false：获取失败</returns>
-    public bool GetMjjAvoidLmPosAboutDoorCode(string doorCode, out byte mjjCol, out byte zyNo, out string failedReason)
-    {
-        mjjCol = 255;
-        zyNo = 255;
-        failedReason = string.Empty;
-
-        List<MjjAvoidPos> avoidPositions = _options.Value.MjjAvoidLmPos;
-        foreach (MjjAvoidPos pos in avoidPositions)
-        {
-            if (pos.LmTarget == doorCode)
-            {
-                mjjCol = pos.MjjAvoidCol;
-                zyNo = pos.MjjAvoidZY;
-                break;
-            }
-        }
-
-        if (mjjCol == 255 && zyNo == 255)
-        {
-            failedReason = $"未找到取档口{doorCode}对应的密集架避让位置配置";
-            return false;
-        }
-
-        int mjjColCnt = _options.Value.MjjColCnt; //密集架列数
-        if (mjjCol < 1 || mjjCol > mjjColCnt)
-        {
-            failedReason = $"密集架避让位置配置错误，避让列为{mjjCol}，不在有效范围1~{mjjColCnt}内";
-            return false;
-        }
-
-        if (zyNo != 1 && zyNo != 2)
-        {
-            failedReason = $"密集架避让位置配置错误，避让列左右值为{zyNo}，不在有效范围1~2内";
-            return false;
-        }
-
-        string fixCol = _options.Value.MjjFixColPos.ToLower(); //固定列位置
-        if (fixCol == "left" && mjjCol == 1 && zyNo == 1 || fixCol == "right" && mjjCol == mjjColCnt && zyNo == 2)
-        {
-            failedReason = $"密集架避让位置配置错误，避让位在非中间固定的固定列外侧，密集架无法移动来避让龙门，若避让位确实在固定列外侧，请配置密集架不需要避让龙门";
-            return false;
-        }
-        return true;
-    }
-
-    /// <summary>
-    /// 查询指定Job所在调度任务的龙门避让位
-    /// </summary>
-    /// <param name="job"></param>
-    /// <param name="mjjCol"></param>
-    /// <param name="zyNo"></param>
-    /// <param name="failedReason"></param>
-    /// <returns></returns>
-    public bool GetMjjAvoidLmPosAboutJob(DispatchJob job, out byte mjjCol, out byte zyNo, out string failedReason)
-    {
-        mjjCol = 255;
-        zyNo = 255;
-        failedReason = string.Empty;
-
-        DispatchProcess process = _processManager.GetDispatchProcessAsync(job.ProcessId).Result;
-        if (process == null)
-        {
-            failedReason = $"当前job所属过程信息查询失败";
-            return false;
-        }
-
-        if (process.StartNodeCode.StartsWith("12") && process.EndNodeCode.StartsWith("12"))
-        {
-            failedReason = $"当前job所属过程起止点都是取档口，无法确定避让位置";
-            return false;
-        }
-
-        string doorNode = string.Empty;
-        if (process.StartNodeCode.StartsWith("12"))
-            doorNode = process.StartNodeCode;
-        if (process.EndNodeCode.StartsWith("12"))
-            doorNode = process.EndNodeCode;
-
-        if (doorNode == string.Empty)
-        {
-            failedReason = $"当前job所属过程起止点都不是取档口，无法确定避让位置";
-            return false;
-        }
-
-        List<MjjAvoidPos> avoidPositions = _options.Value.MjjAvoidLmPos;
-        foreach (MjjAvoidPos pos in avoidPositions)
-        {
-            if (pos.LmTarget == doorNode)
-            {
-                mjjCol = pos.MjjAvoidCol;
-                zyNo = pos.MjjAvoidZY;
-                break;
-            }
-        }
-
-        if (mjjCol == 255 && mjjCol == 255)
-        {
-            failedReason = $"未找到取档口{doorNode}对应的密集架避让位置配置";
-            return false;
-        }
-
-        int mjjColCnt = _options.Value.MjjColCnt;
-        if (mjjCol < 1 || mjjCol > mjjColCnt)
-        {
-            failedReason = $"密集架避让位置配置错误，目标列为{mjjCol}，不在有效范围1~{mjjColCnt}内";
-            return false;
-        }
-
-        if (zyNo != 1 && zyNo != 2)
-        {
-            failedReason = $"密集架避让位置配置错误，避让列左右值为{zyNo}，不在有效范围1~2内";
-            return false;
-        }
-
-        string fixCol = _options.Value.MjjFixColPos.ToLower(); //固定列位置
-        if (fixCol == "left" && mjjCol == 1 && zyNo == 1 || fixCol == "right" && mjjCol == mjjColCnt && zyNo == 2)
-        {
-            failedReason = $"密集架避让位置配置错误，避让位在非中间固定的固定列外侧，密集架无法移动来避让龙门，若避让位确实在固定列外侧，请配置密集架不需要避让龙门";
-            return false;
-        }
-
-        return true;
     }
 
     /// <summary>
@@ -500,103 +354,6 @@ public class JobCmdHelper : ISingletonDependency
     }
 
     /// <summary>
-    /// 获取入库任务目标库位对应的密集架位置
-    /// </summary>
-    /// <param name="taskId"></param>
-    /// <param name="mjjColNo"></param>
-    /// <param name="mjjZYNo"></param>
-    /// <param name="failedReason"></param>
-    /// <returns></returns>
-    public bool GetMjjTargetPosOfStockInTask(int taskId, out byte mjjColNo, out byte mjjZYNo, out string failedReason)
-    {
-        mjjColNo = 255;
-        mjjZYNo = 255;
-        failedReason = string.Empty;
-
-        try
-        {
-            DispatchTask task = _taskManager.GetDispatchTaskByTaskIdAsync(taskId).Result;
-            if (task == null)
-            {
-                failedReason = $"根据调度任务Id({taskId})查询调度任务信息失败";
-                return false;
-            }
-
-            string endNodeCode = task.EndNode;      //入库任务，终止设备为库位
-
-            string[] sections = endNodeCode.Split("-");
-            if (sections.Length != 3)
-            {
-                failedReason = $"入库任务的终止设备为库位，设备码格式应为zz-xx-yy，但该任务终止设备为{endNodeCode}，格式错误";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[0], out ushort row))
-            {
-                failedReason = $"入库任务目标库位为{endNodeCode}，参数排{sections[0]}无法转换成整数";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[1], out ushort col))
-            {
-                failedReason = $"入库任务目标库位为{endNodeCode}，参数列{sections[1]}无法转换成整数";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[2], out ushort layer))
-            {
-                failedReason = $"入库任务目标库位为{endNodeCode}，参数层{sections[2]}无法转换成整数";
-                return false;
-            }
-
-
-            DispatchCell cell = _cellRepository.FindByWmsCellXYZAsync(row, col, layer).Result;
-            if (cell == null)
-            {
-                failedReason = $"入库任务{taskId}的目标库位为{endNodeCode}，但此库位未定义";
-                return false;
-            }
-
-            mjjColNo = (byte)_mjjManager.GetMjjColFromWmsCellRow(cell.Row);
-            mjjZYNo = (byte)_mjjManager.GetMjjZYNoFromCellRow(cell.Row);
-
-            int mjjColCnt = _options.Value.MjjColCnt;
-            if (mjjColNo < 1 || mjjColNo > mjjColCnt)
-            {
-                failedReason = $"算得的密集架列为{mjjColNo}，不在有效范围1~{mjjColCnt}内";
-                return false;
-            }
-
-            if (mjjZYNo != 1 && mjjZYNo != 2)
-            {
-                failedReason = $"算得的密集架左右值为{mjjZYNo}，该值无效，应为1：左，2：右";
-                return false;
-            }
-
-            string fixCol = _options.Value.MjjFixColPos.ToLower();
-            bool fixColAvailable = _options.Value.MjjFixColAvailable;
-            if (fixCol == "left" && mjjColNo == 1 && mjjZYNo == 1 && !fixColAvailable)
-            {
-                failedReason = $"密集架为左固定，且第1列左侧不能使用，算得的密集架列：{mjjColNo}，左右值：{mjjZYNo}，不能到达";
-                return false;
-            }
-
-            if (fixCol == "right" && mjjColNo == mjjColCnt && mjjZYNo == 2 && !fixColAvailable)
-            {
-                failedReason = $"密集架为右固定，且第{mjjColNo}列右侧不能使用，算得的密集架列：{mjjColNo}，左右值：{mjjZYNo}，不能到达";
-                return false;
-            }
-
-            return true;
-        }
-        catch (Exception ex)
-        {
-            failedReason = $"查询入库任务的密集架打开位置失败：{ex.Message}";
-            return false;
-        }
-    }
-
-    /// <summary>
     /// 获取出库任务目标库位的电气定义的排列层以及取档口
     /// </summary>
     /// <param name="taskId"></param>
@@ -700,102 +457,6 @@ public class JobCmdHelper : ISingletonDependency
         catch (Exception ex)
         {
             failedReason = $"查询出库任务的PLC目标库位信息失败：{ex.Message}";
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// 获取出库任务目标库位对应的密集架位置
-    /// </summary>
-    /// <param name="taskId"></param>
-    /// <param name="mjjColNo"></param>
-    /// <param name="mjjZYNo"></param>
-    /// <param name="failedReason"></param>
-    /// <returns></returns>
-    public bool GetMjjTargetPosOfStockOutTask(int taskId, out byte mjjColNo, out byte mjjZYNo, out string failedReason)
-    {
-        mjjColNo = 255;
-        mjjZYNo = 255;
-        failedReason = string.Empty;
-
-        try
-        {
-            DispatchTask task = _taskManager.GetDispatchTaskByTaskIdAsync(taskId).Result;
-            if (task == null)
-            {
-                failedReason = $"根据调度任务Id({taskId})查询调度任务信息失败";
-                return false;
-            }
-
-            string startNodeCode = task.StartNode;      //出库任务，起始设备为库位
-
-            string[] sections = startNodeCode.Split("-");
-            if (sections.Length != 3)
-            {
-                failedReason = $"出库任务的起始设备为库位，设备码格式应为zz-xx-yy，但该任务起始设备为{startNodeCode}，格式错误";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[0], out ushort row))
-            {
-                failedReason = $"出库任务目标库位为{startNodeCode}，参数排{sections[0]}无法转换成整数";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[1], out ushort col))
-            {
-                failedReason = $"出库任务目标库位为{startNodeCode}，参数列{sections[1]}无法转换成整数";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[2], out ushort layer))
-            {
-                failedReason = $"出库任务目标库位为{startNodeCode}，参数层{sections[2]}无法转换成整数";
-                return false;
-            }
-
-            DispatchCell cell = _cellRepository.FindByWmsCellXYZAsync(row, col, layer).Result;
-            if (cell == null)
-            {
-                failedReason = $"出库任务{taskId}的目标库位为{startNodeCode}，但此库位未定义";
-                return false;
-            }
-
-            mjjColNo = (byte)_mjjManager.GetMjjColFromWmsCellRow(cell.Row);
-            mjjZYNo = (byte)_mjjManager.GetMjjZYNoFromCellRow(cell.Row);
-
-            int mjjColCnt = _options.Value.MjjColCnt;
-            if (mjjColNo < 1 || mjjColNo > mjjColCnt)
-            {
-                failedReason = $"算得的密集架列为{mjjColNo}，不在有效范围1~{mjjColCnt}内";
-                return false;
-            }
-
-            if (mjjZYNo != 1 && mjjZYNo != 2)
-            {
-                failedReason = $"算得的密集架左右值为{mjjZYNo}，该值无效，应为1：左，2：右";
-                return false;
-            }
-
-            string fixCol = _options.Value.MjjFixColPos.ToLower();
-            bool fixColAvailable = _options.Value.MjjFixColAvailable;
-            if (fixCol == "left" && mjjColNo == 1 && mjjZYNo == 1 && !fixColAvailable)
-            {
-                failedReason = $"密集架为左固定，且第1列左侧不能使用，算得的密集架列：{mjjColNo}，左右值：{mjjZYNo}，不能到达";
-                return false;
-            }
-
-            if (fixCol == "right" && mjjColNo == mjjColCnt && mjjZYNo == 2 && !fixColAvailable)
-            {
-                failedReason = $"密集架为右固定，且第{mjjColNo}列右侧不能使用，算得的密集架列：{mjjColNo}，左右值：{mjjZYNo}，不能到达";
-                return false;
-            }
-
-            return true;
-        }
-        catch (Exception ex)
-        {
-            failedReason = $"查询出库任务的密集架打开位置失败：{ex.Message}";
             return false;
         }
     }
@@ -962,102 +623,6 @@ public class JobCmdHelper : ISingletonDependency
     }
 
     /// <summary>
-    /// 获取盘点任务的密集架目标位置
-    /// </summary>
-    /// <param name="taskId"></param>
-    /// <param name="mjjColNo"></param>
-    /// <param name="mjjZYNo"></param>
-    /// <param name="failedReason"></param>
-    /// <returns></returns>
-    public bool GetMjjTargetPosOfCheckTask(int taskId, out byte mjjColNo, out byte mjjZYNo, out string failedReason)
-    {
-        mjjColNo = 255;
-        mjjZYNo = 255;
-        failedReason = string.Empty;
-
-        try
-        {
-            DispatchTask task = _taskManager.GetDispatchTaskByTaskIdAsync(taskId).Result;
-            if (task == null)
-            {
-                failedReason = $"根据调度任务Id({taskId})查询调度任务信息失败";
-                return false;
-            }
-
-            string nodeCode = task.EndNode;      //盘点任务，起始设备和终止设备在同一排的同一列
-
-            string[] sections = nodeCode.Split("-");
-            if (sections.Length != 3)
-            {
-                failedReason = $"盘点任务的目标设备为库位，设备码格式应为zz-xx-yy，但该任务目标设备为{nodeCode}，格式错误";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[0], out ushort row))
-            {
-                failedReason = $"盘点任务目标库位为{nodeCode}，参数排{sections[0]}无法转换成整数";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[1], out ushort col))
-            {
-                failedReason = $"盘点任务目标库位为{nodeCode}，参数列{sections[1]}无法转换成整数";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[2], out ushort layer))
-            {
-                failedReason = $"盘点任务目标库位为{nodeCode}，参数层{sections[2]}无法转换成整数";
-                return false;
-            }
-
-            DispatchCell cell = _cellRepository.FindByWmsCellXYZAsync(row, col, layer).Result;
-            if (cell == null)
-            {
-                failedReason = $"盘点任务{taskId}的目标库位为{nodeCode}，但此库位未定义";
-                return false;
-            }
-
-            mjjColNo = (byte)_mjjManager.GetMjjColFromWmsCellRow(cell.Row);
-            mjjZYNo = (byte)_mjjManager.GetMjjZYNoFromCellRow(cell.Row);
-
-            int mjjColCnt = _options.Value.MjjColCnt;
-            if (mjjColNo < 1 || mjjColNo > mjjColCnt)
-            {
-                failedReason = $"算得的密集架列为{mjjColNo}，不在有效范围1~{mjjColCnt}内";
-                return false;
-            }
-
-            if (mjjZYNo != 1 && mjjZYNo != 2)
-            {
-                failedReason = $"算得的密集架左右值为{mjjZYNo}，该值无效，应为1：左，2：右";
-                return false;
-            }
-
-            string fixCol = _options.Value.MjjFixColPos.ToLower();
-            bool fixColAvailable = _options.Value.MjjFixColAvailable;
-            if (fixCol == "left" && mjjColNo == 1 && mjjZYNo == 1 && !fixColAvailable)
-            {
-                failedReason = $"密集架为左固定，且第1列左侧不能使用，算得的密集架列：{mjjColNo}，左右值：{mjjZYNo}，不能到达";
-                return false;
-            }
-
-            if (fixCol == "right" && mjjColNo == mjjColCnt && mjjZYNo == 2 && !fixColAvailable)
-            {
-                failedReason = $"密集架为右固定，且第{mjjColNo}列右侧不能使用，算得的密集架列：{mjjColNo}，左右值：{mjjZYNo}，不能到达";
-                return false;
-            }
-
-            return true;
-        }
-        catch (Exception ex)
-        {
-            failedReason = $"查询盘点任务的密集架打开位置失败：{ex.Message}";
-            return false;
-        }
-    }
-
-    /// <summary>
     /// 获取被指定调度任务占用的缓存位
     /// </summary>
     /// <param name="job">调度任务Job</param>
@@ -1105,96 +670,6 @@ public class JobCmdHelper : ISingletonDependency
         }
 
         cachePos = cache.CachePos;
-        return true;
-    }
-
-    /// <summary>
-    /// 告知PLC龙门不允许进入密集架
-    /// </summary>
-    /// <param name="failedReason"></param>
-    /// <returns></returns>
-    public bool TellPlcAboutLmNotAllowedToMjj(out string failedReason)
-    {
-        failedReason = string.Empty;
-
-        var result = _plcHelper.ReadPlcTag("Plc1", "Mjj_SafePos");
-        if (result == null || result.Quality == EnumQuality.Bad)
-        {
-            failedReason = $"读取不到变量Plc1.Mjj_SafePos";
-            return false;
-        }
-
-        if (result.Value == "0") //变量Plc1.Mjj_SafePos已经为不允许龙门进入密集架
-            return true;
-
-        if (false == _plcHelper.WritePlcTag("Plc1", "Mjj_SafePos", "0"))
-        {
-            failedReason = "告知PLC龙门不允许进入密集架失败";
-            return false;
-        }
-
-        //等待5ms
-        Thread.Sleep(2);
-
-        //检测 告知PLC，龙门不允许进入密集架 是否成功
-        result = _plcHelper.ReadPlcTag("Plc1", "Mjj_SafePos");
-        if (result == null || result.Quality == EnumQuality.Bad)
-        {
-            failedReason = $"检查是否成功告知PLC龙门不允许进入密集架失败：读取不到变量Plc1.Mjj_SafePos";
-            return false;
-        }
-
-        if (result.Value != "0")
-        {
-            failedReason = $"检查到未成功告知PLC龙门不允许进入密集架";
-            return false;
-        }
-
-        return true;
-    }
-
-    /// <summary>
-    /// 告知PLC龙门允许进入密集架
-    /// </summary>
-    /// <param name="failedReason"></param>
-    /// <returns></returns>
-    public bool TellPlcAboutLmAllowedToMjj(out string failedReason)
-    {
-        failedReason = string.Empty;
-
-        var result = _plcHelper.ReadPlcTag("Plc1", "Mjj_SafePos");
-        if (result == null || result.Quality == EnumQuality.Bad)
-        {
-            failedReason = $"读取不到变量Plc1.Mjj_SafePos";
-            return false;
-        }
-
-        if (result.Value == "1") //变量Plc1.Mjj_SafePos已经为允许龙门进入密集架
-            return true;
-
-        if (false == _plcHelper.WritePlcTag("Plc1", "Mjj_SafePos", "1"))
-        {
-            failedReason = "告知PLC龙门允许进入密集架失败";
-            return false;
-        }
-
-        //等待5ms
-        Thread.Sleep(2);
-
-        //检测 告知PLC，龙门不允许进入密集架 是否成功
-        result = _plcHelper.ReadPlcTag("Plc1", "Mjj_SafePos");
-        if (result == null || result.Quality == EnumQuality.Bad)
-        {
-            failedReason = $"检查是否成功告知PLC龙门允许进入密集架失败：读取不到变量Plc1.Mjj_SafePos";
-            return false;
-        }
-
-        if (result.Value != "1")
-        {
-            failedReason = $"检查到未成功告知PLC龙门允许进入密集架";
-            return false;
-        }
-
         return true;
     }
 
@@ -1275,80 +750,6 @@ public class JobCmdHelper : ISingletonDependency
 
         failedReason = $"柜门 {nodeCode} 仅用于本地 PLC 模拟";
         return false;
-    }
-
-    /// <summary>
-    /// 判断密集架知否在指定的位置
-    /// </summary>
-    /// <param name="targetCol"></param>
-    /// <param name="targetZYNo"></param>
-    /// <param name="failedReason">发生错误时，记录错误信息</param>
-    /// <returns>true：在指定位置，false：不在指定位置，null：发生错误，无法判断结果</returns>
-    public bool? IsMjjAtPosition(byte targetCol, byte targetZYNo, out string failedReason)
-    {
-        failedReason = string.Empty;
-
-        string fixCol = _options.Value.MjjFixColPos.ToLower();  //密集架固定列位置
-        bool fixColAvailable = _options.Value.MjjFixColAvailable;  //密集架固定列左右面是否都可用
-        int mjjColCnt = _options.Value.MjjColCnt; //密集架的列数
-
-        //当密集架为左固定或右固定，且密集架固定列左右面都可用时，目标位在密集架固定列外侧，无须移动密集架，龙门都可以进行取放料
-        if (fixCol == "left" && targetCol == 1 && targetZYNo == 1 && fixColAvailable ||
-            fixCol == "right" && targetCol == mjjColCnt && targetZYNo == 2 && fixColAvailable)
-            return true;
-
-        string colState = _conditionManager.GetConditionValueAsync("ColumnStatus").Result;
-
-        if (string.IsNullOrEmpty(colState))
-        {
-            failedReason = "获取密集架列状态失败";
-            return null;
-        }
-
-        if (colState.ToLower() == "error" || colState.ToLower() == "none")
-        {
-            failedReason = "密集架通讯异常，请检查密集架是否上电，以及密集架网络是否正常";
-            return null;
-        }
-
-        MjjOpResult isAtPos = _mjjManager.IsMjjAtTargetPosition(targetCol, targetZYNo, colState);
-        if (isAtPos.errMsg == null) return isAtPos.success;
-        else
-        {
-            failedReason = $"无法判断密集架是否在目标位置（{targetCol}列，左右为{targetZYNo}）：{isAtPos.errMsg}";
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// 判断密集架是否在闭合位置
-    /// </summary>
-    /// <param name="failedReason">发生错误时，记录错误信息</param>
-    /// <returns>true：在闭合位置，false：不在闭合位置，null：发生错误，无法判断结果</returns>
-    public bool? IsMjjAtClosePos(out string failedReason)
-    {
-        failedReason = string.Empty;
-        string colState = _conditionManager.GetConditionValueAsync("ColumnStatus").Result;
-
-        if (string.IsNullOrEmpty(colState))
-        {
-            failedReason = "获取密集架列状态失败";
-            return null;
-        }
-
-        if (colState.ToLower() == "error" || colState.ToLower() == "none")
-        {
-            failedReason = "密集架通讯异常，请检查密集架是否上电，以及密集架网络是否正常";
-            return null;
-        }
-
-        MjjOpResult isAtPos = _mjjManager.IsMjjAtClosedPosition(colState);
-        if (isAtPos.errMsg == null) return isAtPos.success;
-        else
-        {
-            failedReason = $"无法判断密集架是否在闭合位置：{isAtPos.errMsg}";
-            return false;
-        }
     }
 
     /// <summary>按密集架配置把业务排号转换成 DB500 的物理列和左右面。</summary>

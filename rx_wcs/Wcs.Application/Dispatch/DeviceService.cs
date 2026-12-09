@@ -1,7 +1,6 @@
 using Wcs.Dispatch.Device;
 using Wcs.ConfigTool;
 using Wcs.LogTool;
-using Wcs.Mjj;
 using Wcs.Nodes;
 using Wcs.Nodes.Models;
 using Wcs.PlcMonitor;
@@ -16,7 +15,6 @@ namespace Wcs.Dispatch;
 public class DeviceService : WcsAppService, IDeviceService
 {
     private readonly PlcMonitorManager _plcMonitorManager;
-    private readonly MjjManager _mjjManager;
     private readonly NodeManager _nodeManager;
     private readonly PlcHelper _plcHelper;
     private readonly DoorConfiguration _doorCodes;
@@ -24,14 +22,12 @@ public class DeviceService : WcsAppService, IDeviceService
 
     public DeviceService(
         PlcMonitorManager plcMonitorManager,
-        MjjManager mjjManager,
         NodeManager nodeManager,
         PlcHelper plcHelper,
         ILogger<DeviceService> logger,
         DoorConfiguration doorCodes)
     {
         _plcMonitorManager = plcMonitorManager;
-        _mjjManager = mjjManager;
         _nodeManager = nodeManager;
         _plcHelper = plcHelper;
         _logger = logger;
@@ -46,8 +42,7 @@ public class DeviceService : WcsAppService, IDeviceService
             {
                 commuStates = new List<DeviceConnState>()
                 {
-                    new DeviceConnState() { objectName = "PLC", state = false },
-                    new DeviceConnState() { objectName = "MJJ", state = false }
+                    new DeviceConnState() { objectName = "PLC", state = false }
                 }
             };
 
@@ -65,10 +60,6 @@ public class DeviceService : WcsAppService, IDeviceService
                 }
             }
 
-            MjjStatus status = await _mjjManager.GetMjjStatusAync().ConfigureAwait(false);
-            if(status != null && status.ColumnStatus != "error" && status.ColumnStatus != "none")
-                result.commuStates[1].state = true;
-
             return result;
         }
         catch(Exception ex)
@@ -78,8 +69,7 @@ public class DeviceService : WcsAppService, IDeviceService
             {
                 commuStates = new List<DeviceConnState>()
                 {
-                    new DeviceConnState() { objectName = "PLC", state = false },
-                    new DeviceConnState() { objectName = "MJJ", state = false }
+                    new DeviceConnState() { objectName = "PLC", state = false }
                 }
             };
         }

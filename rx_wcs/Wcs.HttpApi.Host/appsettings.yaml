@@ -47,8 +47,6 @@ Wcs:
   ChkTime: 25
   # WMS API 根地址；登录使用 /api/app/account/login，其余业务路径由 WMSService 拼接。
   WMSUrl: "http://127.0.0.1:5000"
-  # SignalR 客户端接收密集架状态更新的方法名，须与前端监听名称一致。
-  HubCliMethod_UpdateMjjStatus: "UpdateMjjStatus"
   # SignalR 客户端接收 PLC 监控变量及心跳状态更新的方法名。
   HubCliMethod_UpdatePlcTags: "UpdatePlcTags"
   # SignalR 客户端接收未完成订单列表的方法名。
@@ -246,10 +244,9 @@ Wcs:
   # 原现场约定：固定列在边侧且外侧不可取放时为 MjjColCnt * 2 - 1，否则为 MjjColCnt * 2。
   WmsRowCnt: 6
 
-  # 密集架布局、操作超时与避让参数
+  # 库位布局与坐标换算参数
 
   # 密集架总列数，含固定列，需大于 1。
-  # MjjManager 校验：总列数 = 固定列左侧列数 + 固定列右侧列数 + 1。
   MjjColCnt: 3
   # 固定列位置：Left / Right / Middle（代码比较时转为小写）；按面对屏幕的方向区分左右。
   MjjFixColPos: "Right"
@@ -257,46 +254,6 @@ Wcs:
   # 固定列左右两面是否均可取放；固定列在边侧时表示其外侧是否可用。
   # 原现场约定：固定列在中间时应为 true；须与实际可达位置一致。
   MjjFixColAvailable: true
-  # 固定列左侧的活动列数量，不含固定列；左固定时必须为 0。
-  MjjColCntLeftOfFixCol: 2
-  # 固定列右侧的活动列数量，不含固定列；右固定时必须为 0。
-  MjjColCntRightOfFixCol: 0
-  # 密集架操作等待超时，单位：毫秒（MjjManager 与 TotalMilliseconds 比较）。
-  MjjOperateTimeout: 8000
-
-  # 预留：密集架是否需要避让龙门。当前仅声明，未找到业务读取。
-  # 设置 false 不等于关闭避让；实际避让命令仍按 MjjAvoidLmPos 查找目标位置。
-  MjjNeedAvoidLm: false
-
-  # 龙门到指定取档口取放档案时的密集架避让位置表（JobCmdHelper）。
-  # LmTarget：取档口节点编码，按字符串精确匹配；保留引号，避免丢失前导零。
-  # MjjAvoidCol：避让目标列号，范围 1..MjjColCnt；还需满足固定列可达性约束。
-  # MjjAvoidZY：目标面的左右编码，1 = 左，2 = 右。
-  MjjAvoidLmPos:
-    - LmTarget: "12001"
-      MjjAvoidCol: 3
-      MjjAvoidZY: 2
-    - LmTarget: "12002"
-      MjjAvoidCol: 3
-      MjjAvoidZY: 2
-    - LmTarget: "12003"
-      MjjAvoidCol: 3
-      MjjAvoidZY: 2
-    - LmTarget: "12004"
-      MjjAvoidCol: 3
-      MjjAvoidZY: 2
-    - LmTarget: "12005"
-      MjjAvoidCol: 3
-      MjjAvoidZY: 2
-    - LmTarget: "12006"
-      MjjAvoidCol: 3
-      MjjAvoidZY: 2
-    - LmTarget: "12007"
-      MjjAvoidCol: 3
-      MjjAvoidZY: 2
-    - LmTarget: "12008"
-      MjjAvoidCol: 3
-      MjjAvoidZY: 2
 
   # 现场出入库循环测试范围，供 TestJob 收到 Start / Restart 消息后使用。
   # 此处不是自动化测试配置；触发后会针对库位生成真实出入库订单，请谨慎操作。
