@@ -7,6 +7,5 @@ export interface OrderInfo {
 }
 export interface OrderJob { id: number; pathStep: number; nodeName: string; cmdName: string; state: string; execInfo: string; }
 export interface PlcTag { monitorTagName: string; monitorTagAddr: string; monitorTagValue: string; }
-export interface MjjTag { tagName: string; tagValue: string; }
 export interface LogRecord { id: number; date: string; grade: string; source: string; message: string; }
 export interface ResponseDto { success: boolean; message: string; }

@@ -30,6 +30,11 @@ public static class Db500GantryCommand
         Pack(function, jobId, column: 0, face: 0, layer: 0, section: 0, position: 0, product: 0,
             field16: 0, field18: 0, field20: 0, field22: 0, field24: 0);
 
+    /// <summary>生成手动回零命令，使用任务号 999，目标为第 1 列右面第 1 层第 1 节第 1 位，产品号为 1。</summary>
+    public static byte[] ManualHome() =>
+        Pack(function: 1, jobId: 999, column: 1, face: 2, layer: 1, section: 1, position: 1, product: 1,
+            field16: 0, field18: 0, field20: 0, field22: 0, field24: 0);
+
     /// <summary>生成取放命令。面号 1 为左、2 为右；移库未使用的门锁和条码填零。</summary>
     public static byte[] Transfer(ushort function, int jobId, ushort column, ushort face,
         ushort layer, ushort section, ushort position, int product, int cache, ushort door = 0, int barcode = 0) =>

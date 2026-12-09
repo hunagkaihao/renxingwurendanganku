@@ -60,8 +60,7 @@ public class DeviceController : WcsController, IDeviceService
             if (sects.Length != 2 || sects[0] == "" || sects[1] == "")
                 return new ResponseDto() { success = false, message = $"龙门节点 13001 的命令点位 {node.CmdTagName} 无效" };
 
-            // 沿用手动回零任务号 999，按当前 DB500 结构编码功能码 1。
-            string command = Encoding.Latin1.GetString(Db500GantryCommand.Motion(function: 1, jobId: 999));
+            string command = Encoding.Latin1.GetString(Db500GantryCommand.ManualHome());
             bool ret = _PlcService.WritePlcTag(sects[0], sects[1], command);
             if (!ret)
                 return new ResponseDto() { success = false, message = $"向 {node.CmdTagName} 发送回零指令失败" };
