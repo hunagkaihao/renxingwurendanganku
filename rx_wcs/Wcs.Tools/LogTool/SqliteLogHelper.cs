@@ -12,6 +12,28 @@ public static class SqliteLogHelper
 
     private static readonly SqliteConnection connection = new SqliteConnection(GetLogConnectionString());
 
+    /// <summary>获取 SQLite 日志所在目录，内存数据库使用程序目录下的 Log。</summary>
+    public static string GetLogDirectory()
+    {
+        var options = new SqliteConnectionStringBuilder(connection.ConnectionString);
+        string source = options.DataSource;
+        if (options.Mode != SqliteOpenMode.Memory && !string.IsNullOrWhiteSpace(source) &&
+            !string.Equals(source, ":memory:", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!source.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+                return Path.GetDirectoryName(source) ?? Path.Combine(AppContext.BaseDirectory, "Log");
+
+            // SQLite 文件 URI 可包含连接参数，日志目录仅由路径部分决定。
+            string filePath = Uri.TryCreate(source, UriKind.Absolute, out var uri) && uri.IsFile
+                ? uri.LocalPath
+                : Uri.UnescapeDataString(source[5..].Split('?', '#')[0]);
+            if (!string.IsNullOrWhiteSpace(filePath) && filePath != ":memory:")
+                return Path.GetDirectoryName(Path.GetFullPath(filePath));
+        }
+
+        return Path.Combine(AppContext.BaseDirectory, "Log");
+    }
+
     /// <summary>将相对的 SQLite 日志路径解析到 WCS 程序所在目录。</summary>
     private static string GetLogConnectionString()
     {

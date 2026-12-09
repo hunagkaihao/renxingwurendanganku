@@ -182,11 +182,80 @@
     <None Remove="Wcs.Tools.pdb" />
     <None Remove="YamlDotNet.dll" />
     <None Remove="log4net.dll" />
+    <Content Remove="cs\**" />
+    <None Remove="cs\**" />
+    <Content Remove="de\**" />
+    <None Remove="de\**" />
+    <Content Remove="es\**" />
+    <None Remove="es\**" />
+    <Content Remove="fr\**" />
+    <None Remove="fr\**" />
+    <Content Remove="it\**" />
+    <None Remove="it\**" />
+    <Content Remove="ja\**" />
+    <None Remove="ja\**" />
+    <Content Remove="ko\**" />
+    <None Remove="ko\**" />
+    <Content Remove="Logging\**" />
+    <None Remove="Logging\**" />
+    <Content Remove="pl\**" />
+    <None Remove="pl\**" />
+    <Content Remove="pt-BR\**" />
+    <None Remove="pt-BR\**" />
+    <Content Remove="refs\**" />
+    <None Remove="refs\**" />
+    <Content Remove="ru\**" />
+    <None Remove="ru\**" />
+    <Content Remove="runtimes\**" />
+    <None Remove="runtimes\**" />
+    <Content Remove="tr\**" />
+    <None Remove="tr\**" />
+    <Content Remove="zh-Hans\**" />
+    <None Remove="zh-Hans\**" />
+    <Content Remove="zh-Hant\**" />
+    <None Remove="zh-Hant\**" />
   </ItemGroup>
 
   <ItemGroup>
     <_ContentIncludedByDefault Remove="publish\appsettings.Development.json" />
     <_ContentIncludedByDefault Remove="publish\appsettings.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="cs\**" />
+    <Compile Remove="de\**" />
+    <Compile Remove="es\**" />
+    <Compile Remove="fr\**" />
+    <Compile Remove="it\**" />
+    <Compile Remove="ja\**" />
+    <Compile Remove="ko\**" />
+    <Compile Remove="pl\**" />
+    <Compile Remove="pt-BR\**" />
+    <Compile Remove="refs\**" />
+    <Compile Remove="ru\**" />
+    <Compile Remove="runtimes\**" />
+    <Compile Remove="tr\**" />
+    <Compile Remove="zh-Hans\**" />
+    <Compile Remove="zh-Hant\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Remove="cs\**" />
+    <EmbeddedResource Remove="de\**" />
+    <EmbeddedResource Remove="es\**" />
+    <EmbeddedResource Remove="fr\**" />
+    <EmbeddedResource Remove="it\**" />
+    <EmbeddedResource Remove="ja\**" />
+    <EmbeddedResource Remove="ko\**" />
+    <EmbeddedResource Remove="Logging\**" />
+    <EmbeddedResource Remove="pl\**" />
+    <EmbeddedResource Remove="pt-BR\**" />
+    <EmbeddedResource Remove="refs\**" />
+    <EmbeddedResource Remove="ru\**" />
+    <EmbeddedResource Remove="runtimes\**" />
+    <EmbeddedResource Remove="tr\**" />
+    <EmbeddedResource Remove="zh-Hans\**" />
+    <EmbeddedResource Remove="zh-Hant\**" />
   </ItemGroup>
 
   <!-- 发布到项目根目录会使 web.config 的源文件与输出文件重叠。 -->

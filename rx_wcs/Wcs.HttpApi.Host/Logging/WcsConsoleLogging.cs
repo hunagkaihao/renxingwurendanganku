@@ -7,6 +7,9 @@ namespace Wcs;
 
 internal static class WcsConsoleLogging
 {
+    /// <summary>控制台和文本日志共用的消息布局。</summary>
+    private const string OutputTemplate = "[{Timestamp:yyyy-MM-dd HH:mm:ss.fff} {Level:u3}] {SourceContext} {Message:lj}{NewLine}{Exception}";
+
     public static Logger CreateLogger()
     {
         return new LoggerConfiguration()
@@ -21,7 +24,8 @@ internal static class WcsConsoleLogging
             .Enrich.FromLogContext()
             .WriteTo.Console(
                 theme: AnsiConsoleTheme.Code,
-                outputTemplate: "[{Timestamp:yyyy-MM-dd HH:mm:ss.fff} {Level:u3}] {SourceContext} {Message:lj}{NewLine}{Exception}")
+                outputTemplate: OutputTemplate)
+            .WriteTo.Sink(new WcsDailyTextLog(OutputTemplate))
             .CreateLogger();
     }
 }

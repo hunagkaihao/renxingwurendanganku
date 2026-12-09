@@ -39,6 +39,17 @@ Check(inventoryFrame.SequenceEqual(Convert.FromHexString("0004432100020002000600
 Check(Db500GantryCommand.Motion(1, 0x1234).SequenceEqual(Convert.FromHexString(
     "00011234000000000000000000000000000000000000000000000000")), "DB500 motion frame");
 
+// 校验膜料区和两个粒料区交界，尤其是同一列的左右面。
+foreach (var (column, face, expected) in new (ushort, ushort, int)[]
+{
+    (1, 2, 1), (2, 1, 1), (2, 2, 1), (3, 1, 2),
+    (12, 2, 2), (13, 1, 2), (13, 2, 3), (14, 1, 3), (25, 1, 3)
+})
+{
+    Check(Db500GantryCommand.ProductNumberForRack(column, face) == expected,
+        $"DB500 product number for column {column}, face {face}");
+}
+
 var wireSnapshot = new PlcTagValue(null)
 {
     Quality = EnumQuality.Good,
