@@ -283,7 +283,7 @@ namespace Wcs.PlcTool;
             {
                 ushort function = Read(0);
                 string face = Read(6) switch { 1 => "1（左）", 2 => "2（右）", var number => number.ToString() };
-                string address = $"列={Read(4)}，面={face}，节={Read(10)}，层={Read(8)}，位={Read(12)}，产品号={Read(14)}";
+                string address = $"列={Read(4)}，面={face}，层={Read(8)}，节={Read(10)}，位={Read(12)}，产品号={Read(14)}";
                 string extra = function switch
                 {
                     1 or 5 => string.Empty,

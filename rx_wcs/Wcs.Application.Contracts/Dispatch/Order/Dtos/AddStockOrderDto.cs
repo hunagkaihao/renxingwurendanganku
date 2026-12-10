@@ -11,10 +11,10 @@ public class AddStockOrderDto : EntityDto
 
     public string plateCode { get; set; } = string.Empty;   //托盘或物料承载物条码
 
-    /// <summary>物流起点。设备填节点编码，库位按列-面-节-层-位填写，兼容旧排-列-层编码。</summary>
+    /// <summary>物流起点。设备填节点编码，库位按列-面-层-节-位填写，兼容旧排-列-层编码。</summary>
     public string startNode { get; set; } = string.Empty;
 
-    /// <summary>物流终点。设备填节点编码，库位按列-面-节-层-位填写，兼容旧排-列-层编码。</summary>
+    /// <summary>物流终点。设备填节点编码，库位按列-面-层-节-位填写，兼容旧排-列-层编码。</summary>
     public string endNode { get; set; } = string.Empty;
 
     /// <summary>

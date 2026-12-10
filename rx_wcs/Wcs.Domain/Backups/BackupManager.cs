@@ -88,7 +88,7 @@ public class BackupManager : ISingletonDependency
                     continue;
 
                 locations.Add(group.Key, FormattableString.Invariant(
-                    $"{column}-{face}-{cell.SectNoForPlc}-{cell.LayerForPlc}-{cell.ColNoInSectForPlc}"));
+                    $"{column}-{face}-{cell.LayerForPlc}-{cell.SectNoForPlc}-{cell.ColNoInSectForPlc}"));
             }
             foreach (var order in orders)
             {

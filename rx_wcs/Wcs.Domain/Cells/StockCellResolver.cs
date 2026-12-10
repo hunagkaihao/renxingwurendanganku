@@ -20,7 +20,7 @@ public class StockCellResolver : ISingletonDependency
         _rackLayout = rackLayout;
     }
 
-    /// <summary>按原有三段库位码或物理列-面-节-层-位查找唯一库位。不存在时返回空。</summary>
+    /// <summary>按原有三段库位码或物理列-面-层-节-位查找唯一库位。不存在时返回空。</summary>
     public async Task<DispatchCell> FindAsync(string code)
     {
         if (!TryParseCode(code, out var parts))
@@ -32,7 +32,7 @@ public class StockCellResolver : ISingletonDependency
         if (row < 1)
             return null;
 
-        int section = parts[2], layer = parts[3], position = parts[4];
+        int layer = parts[2], section = parts[3], position = parts[4];
         var cells = await _cells.GetListAsync(cell => cell.Row == row && cell.LayerForPlc == layer &&
             cell.SectNoForPlc == section && cell.ColNoInSectForPlc == position).ConfigureAwait(false);
         if (cells.Count > 1)
