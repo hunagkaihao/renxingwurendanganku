@@ -1,8 +1,6 @@
 using System;
 using Wcs.ConfigTool;
 using Wcs.PlcTool;
-using Wcs.LogTool;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Volo.Abp.DependencyInjection;
 using Wcs.Nodes;
@@ -20,7 +18,6 @@ namespace Wcs.Jobs.JobCmds
         public bool JudgeResult { get; set; } = true;
         public string JobCmdNameCHS { get; set; } = string.Empty;
 
-        private readonly ILogger<LMInPickCmd> _logger;
         private readonly IOptions<ConfigOptions> _options;
         private readonly PlcHelper _plcHelper;
         private readonly NodeManager _nodeManager;
@@ -31,14 +28,12 @@ namespace Wcs.Jobs.JobCmds
         private byte CachePos = 255;
 
         public LMInPickCmd(
-            ILogger<LMInPickCmd> logger,
             IOptions<ConfigOptions> options,
             PlcHelper plcHelper,
             NodeManager nodeManager,
             TaskManager taskManager,
             JobCmdHelper jobCmdHelper)
         {
-            _logger = logger;
             _options = options;
             _plcHelper = plcHelper;
             _nodeManager = nodeManager;
@@ -111,15 +106,12 @@ namespace Wcs.Jobs.JobCmds
                     return new OpResultInDispatchSvc() { IsOK = false, Message = "\"龙门入库取货\"命令值空" };
 
                 string command = System.Text.Encoding.GetEncoding(28591).GetString(mCmdValue);
-                string cmdForLog = string.Join(',', mCmdValue);
 
                 ret = _plcHelper.WritePlcTag(plcName, tagName, command,
-                    action: $"龙门入库取货（{nameof(LMInPickCmd)}.{nameof(SendCmdValue)}）");
+                    action: Owner.GenerateLog($"龙门入库取货（{nameof(LMInPickCmd)}.{nameof(SendCmdValue)}）"));
                 if (!ret)
-                    return new OpResultInDispatchSvc() { IsOK = false, Message = $"向{plcName}.{tagName}发送指令{cmdForLog}失败" };
+                    return new OpResultInDispatchSvc() { IsOK = false, Message = $"PLC 点位 {plcName}.{tagName} 写入未获成功确认，详见 PLC 动作日志" };
 
-                string log = Owner.GenerateLog($"向{plcName}.{tagName}发送龙门入库取货指令{cmdForLog}成功");
-                _logger.Info(log);
                 return new OpResultInDispatchSvc() { IsOK = true, Message = null };
             }
             catch (Exception ex)

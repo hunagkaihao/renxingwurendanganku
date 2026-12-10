@@ -3,11 +3,9 @@ using Wcs.Cells;
 using System.Linq;
 using Wcs.Jobs.JobWorker;
 using Wcs.Jobs.Models;
-using Wcs.LogTool;
 using Wcs.Nodes;
 using Wcs.Notifiers;
 using Wcs.PlcTool;
-using Microsoft.Extensions.Logging;
 using System;
 using System.Buffers.Binary;
 using Volo.Abp.DependencyInjection;
@@ -20,7 +18,6 @@ namespace Wcs.Jobs.JobCmds
         public bool JudgeResult { get; set; } = true;
         public string JobCmdNameCHS { get; set; } = string.Empty;
 
-        private readonly ILogger<LMReadCellCmd> _logger;
         private readonly PlcHelper _plcHelper;
         private readonly ICellRepository _cellRepository;
         private readonly NodeManager _nodeManager;
@@ -37,7 +34,6 @@ namespace Wcs.Jobs.JobCmds
         private CheckMessage _checkMessage;
 
         public LMReadCellCmd(
-            ILogger<LMReadCellCmd> logger,
             PlcHelper plcHelper,
             ICellRepository cellRepository,
             JobCmdHelper jobCmdHelper,
@@ -45,7 +41,6 @@ namespace Wcs.Jobs.JobCmds
             NotifierManager notifierManager,
             CheckMsgQHelper checkMsgQHelper)
         {
-            _logger = logger;
             _plcHelper = plcHelper;
             _cellRepository = cellRepository;
             _jobCmdHelper = jobCmdHelper;
@@ -113,8 +108,7 @@ namespace Wcs.Jobs.JobCmds
                     return new OpResultInDispatchSvc() { IsOK = false, Message = "\"库位盘点\"命令盘点命令值空" };
 
                 string command = System.Text.Encoding.GetEncoding(28591).GetString(mCmdValue);
-                string cmdForLog = string.Join(',', mCmdValue);
-                string action = $"龙门盘点（{nameof(LMReadCellCmd)}.{nameof(SendCmdValue)}）";
+                string action = Owner.GenerateLog($"龙门盘点（{nameof(LMReadCellCmd)}.{nameof(SendCmdValue)}）");
 
                 if (_checkMessage == null)
                 {
@@ -143,10 +137,8 @@ namespace Wcs.Jobs.JobCmds
                 else
                     ret = _plcHelper.WritePlcTag(plcName, cmdTagName, command, action);
                 if (!ret)
-                    return new OpResultInDispatchSvc() { IsOK = false, Message = $"向{plcName}.{cmdTagName}发送指令{cmdForLog}失败" };
+                    return new OpResultInDispatchSvc() { IsOK = false, Message = $"PLC 点位 {plcName}.{cmdTagName} 写入未获成功确认，详见 PLC 动作日志" };
 
-                string log = Owner.GenerateLog($"向{plcName}.{cmdTagName}发送库位盘点指令{cmdForLog}成功");
-                _logger.Info(log);
                 return new OpResultInDispatchSvc() { IsOK = true, Message = null };
             }
             catch (Exception ex)

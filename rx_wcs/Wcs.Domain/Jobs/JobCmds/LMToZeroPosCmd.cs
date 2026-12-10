@@ -2,10 +2,8 @@ using System;
 using Wcs.Dispatch;
 using Wcs.Jobs.JobWorker;
 using Wcs.Jobs.Models;
-using Wcs.LogTool;
 using Wcs.Nodes;
 using Wcs.PlcTool;
-using Microsoft.Extensions.Logging;
 using Volo.Abp.DependencyInjection;
 
 namespace Wcs.Jobs.JobCmds
@@ -16,7 +14,6 @@ namespace Wcs.Jobs.JobCmds
         public string JobCmdNameCHS { get; set; } = string.Empty;
         public IJobWorker Owner { get; set; }
 
-        private readonly ILogger<LMToZeroPosCmd> _logger;
         private readonly PlcHelper _plcHelper;
         private readonly NodeManager _nodeManager;
         private readonly JobCmdHelper _jobCmdHelper;
@@ -24,12 +21,10 @@ namespace Wcs.Jobs.JobCmds
         private byte[] mCmdValue;
 
         public LMToZeroPosCmd(
-            ILogger<LMToZeroPosCmd> logger,
             PlcHelper plcHelper,
             NodeManager nodeManager,
             JobCmdHelper jobCmdHelper)
         {
-            _logger = logger;
             _plcHelper = plcHelper;
             _nodeManager = nodeManager;
             _jobCmdHelper = jobCmdHelper;
@@ -77,14 +72,12 @@ namespace Wcs.Jobs.JobCmds
                     return new OpResultInDispatchSvc() { IsOK = false, Message = failedReason };
 
                 string command = System.Text.Encoding.GetEncoding(28591).GetString(mCmdValue);
-                string cmdForLog = string.Join(',', mCmdValue);
 
                 ret = _plcHelper.WritePlcTag(plcName, cmdTagName, command,
-                    action: $"龙门调度回零（{nameof(LMToZeroPosCmd)}.{nameof(SendCmdValue)}）");
+                    action: Owner.GenerateLog($"龙门调度回零（{nameof(LMToZeroPosCmd)}.{nameof(SendCmdValue)}）"));
                 if (!ret)
-                    return new OpResultInDispatchSvc() { IsOK = false, Message = $"向{plcName}.{cmdTagName}发送指令{cmdForLog}失败" };
+                    return new OpResultInDispatchSvc() { IsOK = false, Message = $"PLC 点位 {plcName}.{cmdTagName} 写入未获成功确认，详见 PLC 动作日志" };
 
-                _logger.Info(Owner.GenerateLog($"向{plcName}.{cmdTagName}发送龙门回原点指令{cmdForLog}成功"));
                 return new OpResultInDispatchSvc() { IsOK = true, Message = null };
             }
             catch (Exception ex)

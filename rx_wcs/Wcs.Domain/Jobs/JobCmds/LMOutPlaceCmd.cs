@@ -1,8 +1,6 @@
 using System;
 using Wcs.ConfigTool;
 using Wcs.PlcTool;
-using Wcs.LogTool;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Volo.Abp.DependencyInjection;
 using Wcs.Nodes;
@@ -20,7 +18,6 @@ namespace Wcs.Jobs.JobCmds
         public bool JudgeResult { get; set; } = true;
         public string JobCmdNameCHS { get; set; } = string.Empty;
 
-        private readonly ILogger<LMOutPlaceCmd> _logger;
         private readonly IOptions<ConfigOptions> _options;
         private readonly PlcHelper _plcHelper;
         private readonly NodeManager _nodeManager;
@@ -31,14 +28,12 @@ namespace Wcs.Jobs.JobCmds
         private byte CachePos = 255;
 
         public LMOutPlaceCmd(
-            ILogger<LMOutPlaceCmd> logger,
             IOptions<ConfigOptions> options,
             PlcHelper plcHelper,
             NodeManager nodeManager,
             TaskManager taskManager,
             JobCmdHelper jobCmdHelper)
         {
-            _logger = logger;
             _options = options;
             _plcHelper = plcHelper;
             _nodeManager = nodeManager;
@@ -111,15 +106,12 @@ namespace Wcs.Jobs.JobCmds
                     return new OpResultInDispatchSvc() { IsOK = false, Message = "\"龙门出库放货\"命令值空" };
 
                 string command = System.Text.Encoding.GetEncoding(28591).GetString(mCmdValue);
-                string cmdForLog = string.Join(',', mCmdValue);
 
                 ret = _plcHelper.WritePlcTag(plcName, tagName, command,
-                    action: $"龙门出库放货（{nameof(LMOutPlaceCmd)}.{nameof(SendCmdValue)}）");
+                    action: Owner.GenerateLog($"龙门出库放货（{nameof(LMOutPlaceCmd)}.{nameof(SendCmdValue)}）"));
                 if (!ret)
-                    return new OpResultInDispatchSvc() { IsOK = false, Message = $"向{plcName}.{tagName}发送指令{cmdForLog}失败" };
+                    return new OpResultInDispatchSvc() { IsOK = false, Message = $"PLC 点位 {plcName}.{tagName} 写入未获成功确认，详见 PLC 动作日志" };
 
-                string log = Owner.GenerateLog($"向{plcName}.{tagName}发送龙门出库放货指令{cmdForLog}成功");
-                _logger.Info(log);
                 return new OpResultInDispatchSvc() { IsOK = true, Message = null };
             }
             catch (Exception ex)
@@ -153,43 +145,35 @@ namespace Wcs.Jobs.JobCmds
                 if (response.Length != 12)
                     return new OpResultInDispatchSvc() { IsOK = false, Message = $"PLC反馈数据包含的字节数量错误，应为12个Byte，实际为{response.Length}个" };
 
-                ushort cmdNo = (ushort)(response[0] << 8 | response[1]);  //命令值，开门命令为10
+                ushort cmdNo = (ushort)(response[0] << 8 | response[1]);
                 ushort taskNo = (ushort)(response[2] << 8 | response[3]); //Job的ID
                 ushort taskState = (ushort)(response[4] << 8 | response[5]);  //0：初始状态  1：正在执行  2：执行完成
-                ushort highCode = (ushort)(response[6] << 8 | response[7]);
-                ushort lowCode = (ushort)(response[8] << 8 | response[9]);
-                ushort crc = (ushort)(response[10] << 8 | response[11]);
 
                 var cmd = _nodeManager.GetNodeCmdAsync("13", WcsConsts.NodeType_LMOutPlace).GetAwaiter().GetResult();
                 if (cmd == null)
                     return new OpResultInDispatchSvc() { IsOK = false, Message = $"查询龙门出库放货命令信息失败" };
                 ushort nodeCmdNo = (ushort)cmd.NodeCmdValue;
 
-                if (cmdNo != nodeCmdNo)
-                    return new OpResultInDispatchSvc() { IsOK = false, Message = $"设备反馈当前执行的指令值为{cmdNo}，而非\"龙门出库放货\"指令{nodeCmdNo}" };
-
-                if (taskState == 0)
-                    return new OpResultInDispatchSvc() { IsOK = false, Message = $"设备反馈尚未执行\"龙门出库放货\"指令" };
-                else if (taskState == 1)
+                if (cmdNo != nodeCmdNo || ((taskState is 1 or 2) && taskNo != job.Id))
                 {
-                    if (taskNo != job.Id)
-                        return new OpResultInDispatchSvc() { IsOK = false, Message = $"设备反馈正在执行JobID为{taskNo}的\"龙门出库放货\"指令，而不是ID为{job.Id}的当前Job的\"龙门出库放货\"指令" };
-                    else
-                        return new OpResultInDispatchSvc() { IsOK = false, Message = null };
-                }
-                else if (taskState == 2)
-                {
-                    if (taskNo != job.Id)
-                        return new OpResultInDispatchSvc() { IsOK = false, Message = $"设备反馈JobID为{taskNo}的\"龙门出库放货\"指令已执行完成，而不是当前执行的JobID:{job.Id}" };
-                    else
+                    return new OpResultInDispatchSvc
                     {
-                        string plcResponse = string.Join(",", response);
-                        return new OpResultInDispatchSvc() { IsOK = true, Message = $"收到Plc反馈：{plcResponse}" };
-                    }
+                        IsOK = false,
+                        Message = $"等待龙门出库放货回执。当前 {plcName}.{respTagName} 功能码={cmdNo}，PLC任务号={taskNo}，状态={taskState}。预期 功能码={nodeCmdNo}，PLC任务号={job.Id}，完成状态=2"
+                    };
                 }
-                else
-                    return new OpResultInDispatchSvc() { IsOK = false, Message = $"未知的任务执行状态{taskState}" };
 
+                return taskState switch
+                {
+                    0 => new OpResultInDispatchSvc { IsOK = false, Message = $"PLC 尚未执行龙门出库放货，PLC任务号={job.Id}" },
+                    1 => new OpResultInDispatchSvc { IsOK = false, Message = null },
+                    2 => new OpResultInDispatchSvc
+                    {
+                        IsOK = true,
+                        Message = $"龙门出库放货完成。{plcName}.{respTagName} 功能码={cmdNo}，PLC任务号={taskNo}，状态={taskState}，回执HEX={Convert.ToHexString(response)}"
+                    },
+                    _ => new OpResultInDispatchSvc { IsOK = false, Message = $"PLC 返回未知的任务执行状态 {taskState}，PLC任务号={taskNo}" }
+                };
             }
             catch (Exception ex)
             {

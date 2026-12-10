@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using Wcs.PlcTool;
-using Wcs.LogTool;
-using Microsoft.Extensions.Logging;
 using Volo.Abp.DependencyInjection;
 using System.Xml.Linq;
 using Wcs.Nodes;
@@ -21,7 +19,6 @@ namespace Wcs.Jobs.JobCmds
         public IJobWorker Owner { get; set; }
         public string JobCmdNameCHS { get; set; } = string.Empty;
 
-        private readonly ILogger<OpenDoorCmd> _logger;
         private readonly PlcHelper _plcHelper;
         private readonly JobManager _jobManager;
         private readonly OrderManager _orderManager;
@@ -31,14 +28,12 @@ namespace Wcs.Jobs.JobCmds
         private byte[] mCmdValue;
 
         public OpenDoorCmd(
-            ILogger<OpenDoorCmd> logger,
             PlcHelper plcHelper,
             JobManager jobManager,
             OrderManager orderManager,
             NodeManager nodeManager,
             JobCmdHelper jobCmdHelper)
         {
-            _logger = logger;
             _plcHelper = plcHelper;
             _jobManager = jobManager;
             _orderManager = orderManager;
@@ -129,15 +124,12 @@ namespace Wcs.Jobs.JobCmds
                     return new OpResultInDispatchSvc() { IsOK = false, Message = "OpenDoorCmd命令命令值空" };
 
                 string command = System.Text.Encoding.GetEncoding(28591).GetString(mCmdValue);
-                string cmdForLog = string.Join(',', mCmdValue);
 
                 ret = _plcHelper.WritePlcTag(plcName, cmdTagName, command,
-                    action: $"调度开取档口（{nameof(OpenDoorCmd)}.{nameof(SendCmdValue)}）");
+                    action: Owner.GenerateLog($"调度开取档口（{nameof(OpenDoorCmd)}.{nameof(SendCmdValue)}）"));
                 if (!ret)
-                    return new OpResultInDispatchSvc() { IsOK = false, Message = $"向{plcName}.{cmdTagName}发送指令{cmdForLog}失败" };
+                    return new OpResultInDispatchSvc() { IsOK = false, Message = $"PLC 点位 {plcName}.{cmdTagName} 写入未获成功确认，详见 PLC 动作日志" };
 
-                // 写请求已收到 PLCServer 的结果，开门完成由 DB502 的任务反馈确认。
-                _logger.Info(Owner.GenerateLog($"向{plcName}.{cmdTagName}发送开门指令{cmdForLog}成功"));
                 return new OpResultInDispatchSvc() { IsOK = true, Message = null };
             }
             catch (Exception ex)

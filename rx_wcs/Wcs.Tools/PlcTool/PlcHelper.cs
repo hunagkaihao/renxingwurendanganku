@@ -257,9 +257,9 @@ namespace Wcs.PlcTool;
 
             string mode = IsSimulation ? "模拟" : "真机";
             _logger.Log(succeeded ? LogLevel.Information : LogLevel.Warning, new EventId(-3270, "PlcAction"),
-                "PLC 动作 {Action} | 模式 {Mode} | 点位 {PlcName}.{TagName} | 参数 {Parameters} | 下发{Status}，{Result}",
-                action, mode, plcName, tagName, DescribeWriteParameters(tagName, value),
-                succeeded ? "成功" : "失败", result);
+                "PLC 动作 {Action} | 模式 {Mode} | 写入点位 {PlcName}.{TagName} | 下发{Status}，{Result} | 参数 {Parameters}",
+                action, mode, plcName, tagName, succeeded ? "成功" : "失败", result,
+                DescribeWriteParameters(tagName, value));
             return succeeded;
         }
 
@@ -281,14 +281,19 @@ namespace Wcs.PlcTool;
 
             if (gantry && frame.Length == Db500GantryCommand.FrameLength)
             {
-                string start = $"功能码={Read(0)}，任务号={Read(2)}，列={Read(4)}，面={Read(6)}，层={Read(8)}，节={Read(10)}，位={Read(12)}，产品号={Read(14)}";
-                string extra = Read(0) == 4
-                    ? $"，终点排={Read(16)}，终点层={Read(18)}，终点节={Read(20)}，终点位={Read(22)}，终点产品号={Read(24)}"
-                    : $"，缓存位={Read(16)}，门锁号={Read(18)}，条码={BinaryPrimitives.ReadInt32BigEndian(frame.AsSpan(Db500GantryCommand.BarcodeOffset))}";
-                return $"{start}{extra}，报文HEX={hex}";
+                ushort function = Read(0);
+                string face = Read(6) switch { 1 => "1（左）", 2 => "2（右）", var number => number.ToString() };
+                string address = $"列={Read(4)}，面={face}，节={Read(10)}，层={Read(8)}，位={Read(12)}，产品号={Read(14)}";
+                string extra = function switch
+                {
+                    1 or 5 => string.Empty,
+                    4 => $" | 盘点终点 排={Read(16)}，节={Read(20)}，层={Read(18)}，位={Read(22)}，产品号={Read(24)}",
+                    _ => $" | 搬运参数 缓存位={Read(16)}，取档口编号（门锁字段）={Read(18)}，物料码字段={BinaryPrimitives.ReadInt32BigEndian(frame.AsSpan(Db500GantryCommand.BarcodeOffset))}"
+                };
+                return $"功能码={function}，PLC任务号={Read(2)} | 库位字段 {address}{extra} | 报文HEX={hex}";
             }
             if (door && frame.Length == 12)
-                return $"功能码={Read(0)}，任务号={Read(2)}，报文HEX={hex}";
+                return $"功能码={Read(0)}，PLC任务号={Read(2)} | 报文HEX={hex}";
             return $"报文HEX={hex}";
         }
 
