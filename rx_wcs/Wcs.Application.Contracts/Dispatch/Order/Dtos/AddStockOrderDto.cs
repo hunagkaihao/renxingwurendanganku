@@ -22,5 +22,8 @@ public class AddStockOrderDto : EntityDto
     /// </summary>
     public string taskType { get; set; } = string.Empty;
 
+    /// <summary>PLC DB500 产品号，1 为膜料，2 和 3 为两区粒料。空值由 WCS 按库位推导。</summary>
+    public int? productType { get; set; }
+
     public int priority { get; set; }
 }

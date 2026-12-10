@@ -15,7 +15,8 @@ public class DispatchOrder : Entity<int>
 
     }
 
-    public DispatchOrder(string orderCode, EnumDispatchOrderType orderType, string startNode, string endNode, int priority)
+    public DispatchOrder(string orderCode, EnumDispatchOrderType orderType, string startNode, string endNode, int priority,
+        int? productType = null)
     {
         Check.NotNullOrEmpty(orderCode, nameof(orderCode));
         Check.NotNullOrEmpty(startNode, nameof(startNode));
@@ -26,6 +27,7 @@ public class DispatchOrder : Entity<int>
         StartNode = startNode;
         EndNode = endNode;
         Priority = priority;
+        ProductType = productType.HasValue ? Check.Range(productType.Value, nameof(productType), 1, 3) : null;
         PlateCode = string.Empty;
         PlateSpecs = string.Empty;
         State = EnumDispatchOrderState.Created;
@@ -491,6 +493,9 @@ public class DispatchOrder : Entity<int>
     [StringLength(50)]
     [Required]
     public string PlateSpecs { get; private set; } = string.Empty;     //托盘或物料承载物规格
+
+    /// <summary>订单指定的 PLC 产品号。空值表示根据实际库位推导。</summary>
+    public int? ProductType { get; private set; }
 
     [StringLength(50)]
     [Required]

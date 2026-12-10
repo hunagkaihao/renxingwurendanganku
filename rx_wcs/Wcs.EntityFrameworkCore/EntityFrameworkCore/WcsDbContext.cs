@@ -53,6 +53,8 @@ public class WcsDbContext :
         base.OnModelCreating(builder);
 
         builder.ConfigureDispatchQueryIndexes();
+        builder.Entity<DispatchOrder>().Property(order => order.ProductType)
+            .HasComment("PLC DB500 产品号，1 为膜料，2 和 3 为两区粒料，空值按库位推导");
 
 
         // 配置所有实体适应SQLite

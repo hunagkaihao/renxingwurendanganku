@@ -148,7 +148,7 @@ public class JobCmdHelper : ISingletonDependency
             layer = (ushort)cell.LayerForPlc;
             sectNo = (ushort)cell.SectNoForPlc;
             colNoInSect = (ushort)cell.ColNoInSectForPlc;
-            cellSpecsValue = Db500GantryCommand.ProductNumberForRack(column, face);
+            cellSpecsValue = GetOrderProductNumber(task, column, face);
 
             return true;
         }
@@ -245,7 +245,7 @@ public class JobCmdHelper : ISingletonDependency
             layer = (ushort)cell.LayerForPlc;
             sectNo = (ushort)cell.SectNoForPlc;
             colNoInSect = (ushort)cell.ColNoInSectForPlc;
-            cellSpecsValue = Db500GantryCommand.ProductNumberForRack(column, face);
+            cellSpecsValue = GetOrderProductNumber(task, column, face);
 
             return true;
         }
@@ -342,7 +342,7 @@ public class JobCmdHelper : ISingletonDependency
             layer = (ushort)cell.LayerForPlc;
             sectNo = (ushort)cell.SectNoForPlc;
             colNoInSect = (ushort)cell.ColNoInSectForPlc;
-            cellSpecsValue = Db500GantryCommand.ProductNumberForRack(column, face);
+            cellSpecsValue = GetOrderProductNumber(task, column, face);
 
             return true;
         }
@@ -450,7 +450,7 @@ public class JobCmdHelper : ISingletonDependency
             layer = (ushort)cell.LayerForPlc;
             sectNo = (ushort)cell.SectNoForPlc;
             colNoInSect = (ushort)cell.ColNoInSectForPlc;
-            cellSpecsValue = Db500GantryCommand.ProductNumberForRack(column, face);
+            cellSpecsValue = GetOrderProductNumber(task, column, face);
 
             return true;
         }
@@ -750,6 +750,18 @@ public class JobCmdHelper : ISingletonDependency
 
         failedReason = $"柜门 {nodeCode} 仅用于本地 PLC 模拟";
         return false;
+    }
+
+    /// <summary>从持久化订单读取产品号。旧订单按当前库位规则推导，指定值与库区不符时报错。</summary>
+    private int GetOrderProductNumber(DispatchTask task, ushort column, ushort face)
+    {
+        DispatchOrder order = _orderManager.GetDispatchOrderByOrderCodeAsync(task.OrderCode).GetAwaiter().GetResult()
+            ?? throw new InvalidOperationException($"调度订单 {task.OrderCode} 不存在，无法确定 PLC 产品号");
+        int expected = Db500GantryCommand.ProductNumberForRack(column, face);
+        if (order.ProductType is int supplied && supplied != expected)
+            throw new InvalidOperationException($"订单 {task.OrderCode} 的产品号 {supplied} 与第 {column} 列第 {face} 面的产品号 {expected} 不一致");
+
+        return order.ProductType ?? expected;
     }
 
     /// <summary>按密集架配置把业务排号转换成 DB500 的物理列和左右面。</summary>
