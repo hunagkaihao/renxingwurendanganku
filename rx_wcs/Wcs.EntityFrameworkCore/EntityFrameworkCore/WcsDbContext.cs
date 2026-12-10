@@ -55,10 +55,6 @@ public class WcsDbContext :
         builder.ConfigureDispatchQueryIndexes();
         builder.Entity<DispatchOrder>().Property(order => order.ProductType)
             .HasComment("PLC DB500 产品号，1 为膜料，2 和 3 为两区粒料，空值按库位推导");
-        builder.Entity<DispatchOrder>().Property(order => order.StartCellCode)
-            .HasComment("调度使用的起点内部库位码，为空时使用 StartNode");
-        builder.Entity<DispatchOrder>().Property(order => order.EndCellCode)
-            .HasComment("调度使用的终点内部库位码，为空时使用 EndNode");
 
 
         // 配置所有实体适应SQLite

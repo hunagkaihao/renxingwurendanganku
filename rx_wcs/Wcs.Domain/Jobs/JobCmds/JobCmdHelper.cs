@@ -26,6 +26,7 @@ public class JobCmdHelper : ISingletonDependency
     private readonly OrderManager _orderManager;
     private readonly TaskManager _taskManager;
     private readonly ICellRepository _cellRepository;
+    private readonly StockCellResolver _stockCells;
     private readonly IDahSpecsRepository _dahSpecsRepository;
     private readonly CacheManager _cacheManager;
     private readonly NodeManager _nodeManager;
@@ -39,7 +40,8 @@ public class JobCmdHelper : ISingletonDependency
         IDahSpecsRepository dahSpecsRepository,
         CacheManager cacheManager,
         NodeManager nodeManager,
-        MjjManager mjjManager)
+        MjjManager mjjManager,
+        StockCellResolver stockCells)
     {
         _options = options;
         _orderManager = orderManager;
@@ -49,6 +51,7 @@ public class JobCmdHelper : ISingletonDependency
         _cacheManager = cacheManager;
         _nodeManager = nodeManager;
         _mjjManager = mjjManager;
+        _stockCells = stockCells;
     }
 
     /// <summary>
@@ -104,32 +107,7 @@ public class JobCmdHelper : ISingletonDependency
                 return false;
             }
 
-            string[] sections = endNodeCode.Split("-");
-            if (sections.Length != 3)
-            {
-                failedReason = $"入库任务的终止设备为库位，设备码格式应为zz-xx-yy，但该任务终止设备为{endNodeCode}，格式错误";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[0], out ushort r))
-            {
-                failedReason = $"入库任务目标库位为{endNodeCode}，参数排{sections[0]}无法转换成整数";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[1], out ushort c))
-            {
-                failedReason = $"入库任务目标库位为{endNodeCode}，参数列{sections[1]}无法转换成整数";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[2], out ushort l))
-            {
-                failedReason = $"入库任务目标库位为{endNodeCode}，参数层{sections[2]}无法转换成整数";
-                return false;
-            }
-
-            DispatchCell cell = _cellRepository.FindByWmsCellXYZAsync(r, c, l).Result;
+            DispatchCell cell = _stockCells.FindAsync(endNodeCode).GetAwaiter().GetResult();
             if (cell == null)
             {
                 failedReason = $"入库任务{taskId}的目标库位为{endNodeCode}，但此库位未定义";
@@ -201,32 +179,7 @@ public class JobCmdHelper : ISingletonDependency
             string startNodeCode = task.StartNode;  //移库任务，起始设备是库位
             string endNodeCode = task.EndNode;      //移库任务，终止设备是库位
 
-            string[] sections = startNodeCode.Split("-");
-            if (sections.Length != 3)
-            {
-                failedReason = $"移库任务的起始设备为库位，设备码格式应为zz-xx-yy，但该任务起始设备为{startNodeCode}，格式错误";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[0], out ushort r))
-            {
-                failedReason = $"移库任务起始库位为{startNodeCode}，参数排{sections[0]}无法转换成整数";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[1], out ushort c))
-            {
-                failedReason = $"移库任务起始库位为{startNodeCode}，参数列{sections[1]}无法转换成整数";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[2], out ushort l))
-            {
-                failedReason = $"移库任务起始库位为{startNodeCode}，参数层{sections[2]}无法转换成整数";
-                return false;
-            }
-
-            DispatchCell cell = _cellRepository.FindByWmsCellXYZAsync(r, c, l).Result;
+            DispatchCell cell = _stockCells.FindAsync(startNodeCode).GetAwaiter().GetResult();
             if (cell == null)
             {
                 failedReason = $"移库任务{taskId}的起始库位为{startNodeCode}，但此库位未定义";
@@ -298,32 +251,7 @@ public class JobCmdHelper : ISingletonDependency
             string startNodeCode = task.StartNode;  //移库任务，起始设备是库位
             string endNodeCode = task.EndNode;      //移库任务，终止设备是库位
 
-            string[] sections = endNodeCode.Split("-");
-            if (sections.Length != 3)
-            {
-                failedReason = $"移库任务的终止设备为库位，设备码格式应为zz-xx-yy，但该任务终止设备为{endNodeCode}，格式错误";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[0], out ushort r))
-            {
-                failedReason = $"移库任务终止库位为{endNodeCode}，参数排{sections[0]}无法转换成整数";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[1], out ushort c))
-            {
-                failedReason = $"移库任务终止库位为{endNodeCode}，参数列{sections[1]}无法转换成整数";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[2], out ushort l))
-            {
-                failedReason = $"移库任务终止库位为{endNodeCode}，参数层{sections[2]}无法转换成整数";
-                return false;
-            }
-
-            DispatchCell cell = _cellRepository.FindByWmsCellXYZAsync(r, c, l).Result;
+            DispatchCell cell = _stockCells.FindAsync(endNodeCode).GetAwaiter().GetResult();
             if (cell == null)
             {
                 failedReason = $"移库任务{taskId}的终止库位为{endNodeCode}，但此库位未定义";
@@ -406,32 +334,7 @@ public class JobCmdHelper : ISingletonDependency
                 return false;
             }
 
-            string[] sections = startNodeCode.Split("-");
-            if (sections.Length != 3)
-            {
-                failedReason = $"出库任务的起始设备为库位，设备码格式应为zz-xx-yy，但该任务起始设备为{startNodeCode}，格式错误";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[0], out ushort r))
-            {
-                failedReason = $"出库任务起始库位为{startNodeCode}，参数排{sections[0]}无法转换成整数";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[1], out ushort c))
-            {
-                failedReason = $"出库任务起始库位为{startNodeCode}，参数列{sections[1]}无法转换成整数";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[2], out ushort l))
-            {
-                failedReason = $"出库任务起始库位为{startNodeCode}，参数层{sections[2]}无法转换成整数";
-                return false;
-            }
-
-            DispatchCell cell = _cellRepository.FindByWmsCellXYZAsync(r, c, l).Result;
+            DispatchCell cell = _stockCells.FindAsync(startNodeCode).GetAwaiter().GetResult();
             if (cell == null)
             {
                 failedReason = $"出库任务{taskId}的起始库位为{startNodeCode}，但此库位未定义";

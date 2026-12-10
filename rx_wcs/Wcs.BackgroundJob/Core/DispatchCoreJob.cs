@@ -40,7 +40,7 @@ public class DispatchCoreJob : IHostedService, IDisposable
     private readonly JobManager _jobManager;
     private readonly ProcessManager _processManager;
     private readonly NodeManager _nodeManager;
-    private readonly ICellRepository _cellRepository;
+    private readonly StockCellResolver _stockCells;
     private readonly BackupManager _backupManager;
     private readonly ErrorManager _errorManager;
     private readonly NotifierManager _notifierManager;
@@ -197,7 +197,7 @@ public class DispatchCoreJob : IHostedService, IDisposable
         NodeManager nodeManager,
         JobManager jobManager,
         ProcessManager processManager,
-        ICellRepository cellRepository,
+        StockCellResolver stockCells,
         JobWorkerFactory jobWorkerFactory,
         JobCmdFactory jobCmdFactory,
         IRedisClient redisClient,
@@ -214,7 +214,7 @@ public class DispatchCoreJob : IHostedService, IDisposable
         _nodeManager = nodeManager;
         _jobManager = jobManager;
         _processManager = processManager;
-        _cellRepository = cellRepository;
+        _stockCells = stockCells;
         _jobWorkerFactory = jobWorkerFactory;
         _jobCmdFactory = jobCmdFactory;
         _errorManager = errorManager;
@@ -1105,33 +1105,16 @@ public class DispatchCoreJob : IHostedService, IDisposable
             if (ts.Count > 0)  //该order对应的task已存在
                 throw new Exception($"订单{order.OrderCode}对应的调度任务已经存在");
 
-            //order的StartNode和EndNode可能是库位，若是库位需要转换成对应的设备节点，才能定位过程
-            //若是库位，则格式为：zz-xx-yy，若是设备节点，则为数字，根据这些特征来判断StartNode和EndNode的类型
-            string dispatchStartNode = order.DispatchStartNode;
-            string dispatchEndNode = order.DispatchEndNode;
+            // 查找调度流程时，库位码转换为流程节点，任务仍保存订单的原始起止编码。
             string startNode = string.Empty, endNode = string.Empty;
 
-            if (int.TryParse(dispatchStartNode, out int iStartNode)) //符合设备节点的特点
-                startNode = dispatchStartNode;
+            if (int.TryParse(order.StartNode, out int iStartNode)) //符合设备节点的特点
+                startNode = order.StartNode;
             else
             {
-                string[] sections = dispatchStartNode.Split("-");
-
-                if (sections.Length != 3) //不符合库位格式
-                    throw new Exception($"订单{order.OrderCode}的起始节点为{dispatchStartNode}，既不是设备节点，也不是库位");
-
-                if (!int.TryParse(sections[0], out int row))
-                    throw new Exception($"订单{order.OrderCode}的起始节点{dispatchStartNode}是库位，但其中排{sections[0]}无法转换成int");
-
-                if (!int.TryParse(sections[1], out int col))
-                    throw new Exception($"订单{order.OrderCode}的起始节点{dispatchStartNode}是库位，但其中列{sections[1]}无法转换成int");
-
-                if (!int.TryParse(sections[2], out int layer))
-                    throw new Exception($"订单{order.OrderCode}的起始节点{dispatchStartNode}是库位，但其中层{sections[2]}无法转换成int");
-
-                DispatchCell cell = await _cellRepository.FindByCellCodeAsync(dispatchStartNode).ConfigureAwait(false);
+                DispatchCell cell = await _stockCells.FindAsync(order.StartNode).ConfigureAwait(false);
                 if (cell == null)
-                    throw new Exception($"订单{order.OrderCode}的起始节点{dispatchStartNode}是库位，但此库位未定义");
+                    throw new Exception($"订单{order.OrderCode}的起始节点{order.StartNode}是库位，但此库位未定义");
 
                 if (od.OrderType == EnumDispatchOrderType.CheckDown ||
                     od.OrderType == EnumDispatchOrderType.StockIn ||
@@ -1144,27 +1127,13 @@ public class DispatchCoreJob : IHostedService, IDisposable
                 //startNode = cell.RelativeNode;
             }
 
-            if (int.TryParse(dispatchEndNode, out int iEndNode)) //符合设备节点的特点
-                endNode = dispatchEndNode;
+            if (int.TryParse(order.EndNode, out int iEndNode)) //符合设备节点的特点
+                endNode = order.EndNode;
             else
             {
-                string[] sections = dispatchEndNode.Split("-");
-
-                if (sections.Length != 3) //不符合库位格式
-                    throw new Exception($"订单{order.OrderCode}的终止节点为{dispatchEndNode}，既不是设备节点，也不是库位");
-
-                if (!int.TryParse(sections[0], out int row))
-                    throw new Exception($"订单{order.OrderCode}的终止节点{dispatchEndNode}是库位，但其中排{sections[0]}无法转换成int");
-
-                if (!int.TryParse(sections[1], out int col))
-                    throw new Exception($"订单{order.OrderCode}的终止节点{dispatchEndNode}是库位，但其中列{sections[1]}无法转换成int");
-
-                if (!int.TryParse(sections[2], out int layer))
-                    throw new Exception($"订单{order.OrderCode}的终止节点{dispatchEndNode}是库位，但其中层{sections[2]}无法转换成int");
-
-                DispatchCell cell = await _cellRepository.FindByCellCodeAsync(dispatchEndNode).ConfigureAwait(false);
+                DispatchCell cell = await _stockCells.FindAsync(order.EndNode).ConfigureAwait(false);
                 if (cell == null)
-                    throw new Exception($"订单{order.OrderCode}的终止节点{dispatchEndNode}是库位，但此库位未定义");
+                    throw new Exception($"订单{order.OrderCode}的终止节点{order.EndNode}是库位，但此库位未定义");
 
                 if (od.OrderType == EnumDispatchOrderType.CheckDown ||
                     od.OrderType == EnumDispatchOrderType.StockIn ||
@@ -1189,8 +1158,8 @@ public class DispatchCoreJob : IHostedService, IDisposable
             {
                 OrderCode = order.OrderCode,
                 PlateCode = order.PlateCode,
-                StartNode = dispatchStartNode,
-                EndNode = dispatchEndNode,
+                StartNode = order.StartNode,
+                EndNode = order.EndNode,
                 CachePos = -1,
                 ProcessId = process.Id,
                 Priority = order.Priority,

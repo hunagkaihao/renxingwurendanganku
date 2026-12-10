@@ -1,7 +1,6 @@
 using System;
 using Wcs.ConfigTool;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Security.AccessControl;
 using System.Threading.Tasks;
@@ -28,6 +27,7 @@ public class OrderService : WcsAppService, IOrderService
     private readonly DoorConfiguration _doorCodes;
     private readonly OrderManager _orderManager;
     private readonly ICellRepository _cellRepository;
+    private readonly StockCellResolver _stockCells;
     private readonly MjjManager _rackLayout;
     private readonly NodeManager _nodeManager;
     private readonly NotifierManager _notifierManager;
@@ -81,12 +81,14 @@ public class OrderService : WcsAppService, IOrderService
         IWMSService wmsService,
         BackupManager backupManager,
         DoorConfiguration doorCodes,
-        MjjManager rackLayout)
+        MjjManager rackLayout,
+        StockCellResolver stockCells)
     {
         _logger = logger;
         _doorCodes = doorCodes;
         _orderManager = orderManager;
         _cellRepository = cellRepository;
+        _stockCells = stockCells;
         _rackLayout = rackLayout;
         _nodeManager = nodeManager;
         _notifierManager = notifierManager;
@@ -94,41 +96,6 @@ public class OrderService : WcsAppService, IOrderService
         _backupManager = backupManager;
         _wmsService = wmsService;
     }
-
-    /// <summary>按旧库位码或列-面-节-层-位查找已有库位，供订单沿用库位的内部标识。</summary>
-    private async Task<DispatchCell> FindStockCellAsync(string code)
-    {
-        if (code.Length > 50)
-            return null;
-
-        string[] parts = code.Split('-');
-        if (parts.Length == 3)
-            return await _cellRepository.FindByCellCodeAsync(code).ConfigureAwait(false);
-
-        if (parts.Length != 5 ||
-            !byte.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out byte column) ||
-            !byte.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out byte face) ||
-            !ushort.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out ushort section) ||
-            !ushort.TryParse(parts[3], NumberStyles.None, CultureInfo.InvariantCulture, out ushort layer) ||
-            !ushort.TryParse(parts[4], NumberStyles.None, CultureInfo.InvariantCulture, out ushort position) ||
-            column == 0 || face is not (1 or 2) || section == 0 || layer == 0 || position == 0)
-            return null;
-
-        int row = _rackLayout.GetWmsRowFromRackPosition(column, face);
-        if (row < 1)
-            return null;
-
-        var cells = await _cellRepository.GetListAsync(cell => cell.Row == row && cell.LayerForPlc == layer &&
-            cell.SectNoForPlc == section && cell.ColNoInSectForPlc == position).ConfigureAwait(false);
-        if (cells.Count > 1)
-            throw new UserFriendlyException($"物理库位 {code} 对应多个库位，请先校正库位资料");
-
-        return cells.SingleOrDefault();
-    }
-
-    /// <summary>提交的库位码与内部标识不同时保存映射，设备节点无需映射。</summary>
-    private static string GetDispatchCellCode(string node, DispatchCell cell) =>
-        cell != null && cell.CellCode != node ? cell.CellCode : null;
 
     /// <summary>校验显式产品号是否与出入库或移库涉及的物理库区一致。</summary>
     private string GetStockProductTypeError(int? productType, DispatchCell startCell, DispatchCell endCell)
@@ -199,7 +166,7 @@ public class OrderService : WcsAppService, IOrderService
             string nodeSpecs = string.Empty;
             if (!nodeCodes.Contains(para.startNode) && nodeCodes.Contains(para.endNode)) //出库任务
             {
-                startCell = await FindStockCellAsync(para.startNode).ConfigureAwait(false);
+                startCell = await _stockCells.FindAsync(para.startNode).ConfigureAwait(false);
                 if (startCell == null)
                     return new ResponseDto() { success = false, message = $"出库任务的起点库位{para.startNode}不存在" };
                 cellSpecs = startCell.CellSpecs;
@@ -210,7 +177,7 @@ public class OrderService : WcsAppService, IOrderService
             }
             else if (!nodeCodes.Contains(para.endNode) && nodeCodes.Contains(para.startNode)) //入库任务
             {
-                endCell = await FindStockCellAsync(para.endNode).ConfigureAwait(false);
+                endCell = await _stockCells.FindAsync(para.endNode).ConfigureAwait(false);
                 if (endCell == null)
                     return new ResponseDto() { success = false, message = $"入库任务的终点库位{para.endNode}不存在" };
                 cellSpecs = endCell.CellSpecs;
@@ -221,11 +188,11 @@ public class OrderService : WcsAppService, IOrderService
             }
             else if (!nodeCodes.Contains(para.startNode) && !nodeCodes.Contains(para.endNode)) //移库任务
             {
-                startCell = await FindStockCellAsync(para.startNode).ConfigureAwait(false);
+                startCell = await _stockCells.FindAsync(para.startNode).ConfigureAwait(false);
                 if (startCell == null)
                     return new ResponseDto() { success = false, message = $"移库任务的起点库位{para.startNode}不存在" };
                 cellSpecs = startCell.CellSpecs;
-                endCell = await FindStockCellAsync(para.endNode).ConfigureAwait(false);
+                endCell = await _stockCells.FindAsync(para.endNode).ConfigureAwait(false);
                 if (endCell == null)
                     return new ResponseDto() { success = false, message = $"移库任务的终点库位{para.endNode}不存在" };
                 nodeSpecs = endCell.CellSpecs;
@@ -258,9 +225,7 @@ public class OrderService : WcsAppService, IOrderService
             }
 
             DispatchOrder order =
-                new DispatchOrder(para.orderCode, orderType, para.startNode, para.endNode, para.priority, para.productType,
-                    startCellCode: GetDispatchCellCode(para.startNode, startCell),
-                    endCellCode: GetDispatchCellCode(para.endNode, endCell));
+                new DispatchOrder(para.orderCode, orderType, para.startNode, para.endNode, para.priority, para.productType);
 
             order.SetPlate(para.plateCode, cellSpecs);
 
@@ -322,7 +287,7 @@ public class OrderService : WcsAppService, IOrderService
             string nodeSpecs = string.Empty;
             if (!nodeCodes.Contains(od.startNode) && nodeCodes.Contains(od.endNode)) //出库任务
             {
-                startCell = await FindStockCellAsync(od.startNode).ConfigureAwait(false);
+                startCell = await _stockCells.FindAsync(od.startNode).ConfigureAwait(false);
                 if (startCell == null)
                     return new ResponseDto() { success = false, message = $"出库任务的起点库位{od.startNode}不存在" };
                 cellSpecs = startCell.CellSpecs;
@@ -333,7 +298,7 @@ public class OrderService : WcsAppService, IOrderService
             }
             else if (!nodeCodes.Contains(od.endNode) && nodeCodes.Contains(od.startNode)) //入库任务
             {
-                endCell = await FindStockCellAsync(od.endNode).ConfigureAwait(false);
+                endCell = await _stockCells.FindAsync(od.endNode).ConfigureAwait(false);
                 if (endCell == null)
                     return new ResponseDto() { success = false, message = $"入库任务的终点库位{od.endNode}不存在" };
                 cellSpecs = endCell.CellSpecs;
@@ -344,11 +309,11 @@ public class OrderService : WcsAppService, IOrderService
             }
             else if (!nodeCodes.Contains(od.startNode) && !nodeCodes.Contains(od.endNode)) //移库任务
             {
-                startCell = await FindStockCellAsync(od.startNode).ConfigureAwait(false);
+                startCell = await _stockCells.FindAsync(od.startNode).ConfigureAwait(false);
                 if (startCell == null)
                     return new ResponseDto() { success = false, message = $"移库任务的起点库位{od.startNode}不存在" };
                 cellSpecs = startCell.CellSpecs;
-                endCell = await FindStockCellAsync(od.endNode).ConfigureAwait(false);
+                endCell = await _stockCells.FindAsync(od.endNode).ConfigureAwait(false);
                 if (endCell == null)
                     return new ResponseDto() { success = false, message = $"移库任务的终点库位{od.endNode}不存在" };
                 nodeSpecs = endCell.CellSpecs;
@@ -380,9 +345,7 @@ public class OrderService : WcsAppService, IOrderService
                 orderType = EnumDispatchOrderType.Move;
             }
 
-            DispatchOrder order = new DispatchOrder(od.orderCode, orderType, od.startNode, od.endNode, od.priority, od.productType,
-                startCellCode: GetDispatchCellCode(od.startNode, startCell),
-                endCellCode: GetDispatchCellCode(od.endNode, endCell));
+            DispatchOrder order = new DispatchOrder(od.orderCode, orderType, od.startNode, od.endNode, od.priority, od.productType);
             order.SetPlate(od.plateCode, cellSpecs);
             orders.Add(order);
         }

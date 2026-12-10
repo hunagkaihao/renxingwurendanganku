@@ -28,7 +28,7 @@ namespace Wcs.Jobs.JobCmds
         private readonly OrderManager _orderManager;
         private readonly TaskManager _taskManager;
         private readonly CacheManager _cacheManager;
-        private readonly ICellRepository _cellRepository;
+        private readonly StockCellResolver _stockCells;
         private readonly IOptions<ConfigOptions> _options;
         private readonly IRedisClient _redisClient;
 
@@ -36,14 +36,14 @@ namespace Wcs.Jobs.JobCmds
             OrderManager orderManager,
             TaskManager taskManager,
             CacheManager cacheManager,
-            ICellRepository cellRepository,
+            StockCellResolver stockCells,
             IOptions<ConfigOptions> options,
             IRedisClient redisClient)
         {
             _orderManager = orderManager;
             _taskManager = taskManager;
             _cacheManager = cacheManager;
-            _cellRepository = cellRepository;
+            _stockCells = stockCells;
             _options = options;
             _redisClient = redisClient;
             _redisClient.Build(_options.Value.RedisConnStr, _options.Value.DefaultRedisNo);
@@ -114,13 +114,13 @@ namespace Wcs.Jobs.JobCmds
 
                 if (order.OrderType == EnumDispatchOrderType.Move)
                 {
-                    var startCell = _cellRepository.FindByCellCodeAsync(order.DispatchStartNode).GetAwaiter().GetResult();
+                    var startCell = _stockCells.FindAsync(order.StartNode).GetAwaiter().GetResult();
                     if (startCell == null)
-                        throw new Exception($"当前命令属于移库任务，但移库任务的起始库位{order.DispatchStartNode}不存在");
+                        throw new Exception($"当前命令属于移库任务，但移库任务的起始库位{order.StartNode}不存在");
 
-                    var endCell = _cellRepository.FindByCellCodeAsync(order.DispatchEndNode).GetAwaiter().GetResult();
+                    var endCell = _stockCells.FindAsync(order.EndNode).GetAwaiter().GetResult();
                     if (endCell == null)
-                        throw new Exception($"当前命令属于移库任务，但移库任务的终止库位{order.DispatchEndNode}不存在");
+                        throw new Exception($"当前命令属于移库任务，但移库任务的终止库位{order.EndNode}不存在");
 
                     if (startCell.Row == endCell.Row)
                     {
