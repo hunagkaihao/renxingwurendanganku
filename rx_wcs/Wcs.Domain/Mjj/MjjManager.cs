@@ -14,6 +14,21 @@ public class MjjManager : IDomainService
         _options = options;
     }
 
+    /// <summary>按 PLC 物理列和面反查 WMS 排号。面号 1 为左、2 为右，无可达排时返回 -1。</summary>
+    public int GetWmsRowFromRackPosition(byte column, byte face)
+    {
+        if (!IsMjjPosCanReach(column, face, out _))
+            return -1;
+
+        for (int row = 1; row <= _options.Value.WmsRowCnt && row <= 99; row++)
+        {
+            if (GetMjjColFromWmsCellRow(row) == column && GetMjjZYNoFromCellRow(row) == face)
+                return row;
+        }
+
+        return -1;
+    }
+
     public bool IsMjjPosCanReach(byte colNo, byte zyNo, out string cannotReachReason)
     {
         cannotReachReason = string.Empty;

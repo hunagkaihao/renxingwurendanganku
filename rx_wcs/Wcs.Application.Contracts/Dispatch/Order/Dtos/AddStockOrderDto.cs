@@ -11,9 +11,11 @@ public class AddStockOrderDto : EntityDto
 
     public string plateCode { get; set; } = string.Empty;   //托盘或物料承载物条码
 
-    public string startNode { get; set; } = string.Empty;   //物流起点
+    /// <summary>物流起点。设备填节点编码，库位按列-面-节-层-位填写，兼容旧排-列-层编码。</summary>
+    public string startNode { get; set; } = string.Empty;
 
-    public string endNode { get; set; } = string.Empty;     //物流终点
+    /// <summary>物流终点。设备填节点编码，库位按列-面-节-层-位填写，兼容旧排-列-层编码。</summary>
+    public string endNode { get; set; } = string.Empty;
 
     /// <summary>
     /// WMS 传入的任务类型。当前 WCS 仅接收该字段，实际任务类型仍按起点和终点推导。
