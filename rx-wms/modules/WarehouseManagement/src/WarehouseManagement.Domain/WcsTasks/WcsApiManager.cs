@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Net.Http;
 using System.Reflection.Emit;
@@ -20,6 +21,10 @@ namespace WarehouseManagement.WcsTasks
     {
         private static readonly ConcurrentDictionary<string, DateTime> SimulationOrders = new();
         private readonly IHttpClientFactory _httpClientFactory;
+        /// <summary>现场确认的 WMS 库位到物理地址及产品号的映射。</summary>
+        private readonly Dictionary<string, (string Code, int ProductType)> _physicalStockCells = new(StringComparer.Ordinal);
+        /// <summary>以规范化物理地址反查 WMS 库位，兼容带前导零的输入。</summary>
+        private readonly Dictionary<string, string> _wmsStockCellCodes = new(StringComparer.Ordinal);
         public string WCSServer { get; set; }
         public bool WCSEnable { get; set; }
         public bool WCSSimulation { get; set; }
@@ -30,6 +35,60 @@ namespace WarehouseManagement.WcsTasks
             WCSServer = wCSOptions.Value.Server;
             WCSEnable = wCSOptions.Value.Enable;
             WCSSimulation = wCSOptions.Value.WCSSimulation;
+
+            foreach (var mapping in wCSOptions.Value.PhysicalStockCellCodes)
+            {
+                if (!TryParsePhysicalStockCell(mapping.Value, out var physical))
+                    throw new UserFriendlyException($"WMS 库位 {mapping.Key} 的 WCS 物理码必须为列-面-层-节-位");
+                if (!_wmsStockCellCodes.TryAdd(physical.Code, mapping.Key))
+                    throw new UserFriendlyException($"WCS 物理库位 {physical.Code} 对应多个 WMS 库位");
+
+                _physicalStockCells.Add(mapping.Key, physical);
+            }
+        }
+
+        /// <summary>将配置内的物理库位码映射为 WMS 库位码；其他编码按原值查询。</summary>
+        public string ResolveWmsStockCellCode(string code)
+        {
+            return TryParsePhysicalStockCell(code, out var physical) && _wmsStockCellCodes.TryGetValue(physical.Code, out var wmsCode)
+                ? wmsCode : code;
+        }
+
+        /// <summary>为货架库位取得 WCS 接收的地址及产品号。历史三段地址的产品号由 WCS 推导。</summary>
+        public (string Code, int? ProductType) ResolveWcsStockCell(string wmsCode)
+        {
+            if (_physicalStockCells.TryGetValue(wmsCode, out var physical) || TryParsePhysicalStockCell(wmsCode, out physical))
+                return (physical.Code, physical.ProductType);
+
+            return (wmsCode, null);
+        }
+
+        /// <summary>校验并规范化五段物理码，产品号按 WCS 的物理列和面分区规则计算。</summary>
+        private static bool TryParsePhysicalStockCell(string code, out (string Code, int ProductType) physical)
+        {
+            physical = default;
+            if (string.IsNullOrEmpty(code) || code.Length > 50)
+                return false;
+
+            var segments = code.Split('-');
+            if (segments.Length != 5)
+                return false;
+
+            var parts = new ushort[5];
+            for (int i = 0; i < parts.Length; i++)
+            {
+                if (!ushort.TryParse(segments[i], NumberStyles.None, CultureInfo.InvariantCulture, out parts[i]) || parts[i] == 0)
+                    return false;
+            }
+
+            var column = parts[0];
+            var face = parts[1];
+            if (column > byte.MaxValue || face is not (1 or 2))
+                return false;
+
+            int productType = column <= 2 ? 1 : column < 13 || (column == 13 && face == 1) ? 2 : 3;
+            physical = (FormattableString.Invariant($"{column}-{face}-{parts[2]}-{parts[3]}-{parts[4]}"), productType);
+            return true;
         }
 
         /// <summary>从 WCS 读取指定仓库和物料规格的物理库位顺序，供 WMS 筛选空闲库位。</summary>
@@ -41,22 +100,22 @@ namespace WarehouseManagement.WcsTasks
         }
 
         /// <summary>
-        /// 创建出入库订单
+        /// 按 WCS 的出入库报文提交已解析的起止节点和产品号。
         /// </summary>
         /// <returns></returns>
-        public async Task<ResultWcsTaskDto> StockOrderCreate(string orderCode, string plateCode, string startNode,
-                                                             string endNode, string taskType, int priority)
+        public async Task<ResultWcsTaskDto> StockOrderCreate(StockOrderCreateDto order)
         {
             if (WCSSimulation)
             {
-                SimulationOrders[orderCode] = DateTime.Now;
+                SimulationOrders[order.OrderCode] = DateTime.Now;
                 Log.Information($"WCS 虚拟创建任务: " +
-                                $"任务id=[{orderCode}], " +
-                                $"物料码=[{plateCode}], " +
-                                $"起始位置=[{startNode}], " +
-                                $"目标位置=[{endNode}], " +
-                                $"任务类型=[{taskType}], " +
-                                $"优先级=[{priority}]");
+                                $"任务id=[{order.OrderCode}], " +
+                                $"物料码=[{order.PlateCode}], " +
+                                $"起始位置=[{order.StartNode}], " +
+                                $"目标位置=[{order.EndNode}], " +
+                                $"任务类型=[{order.TaskType}], " +
+                                $"产品号=[{order.ProductType}], " +
+                                $"优先级=[{order.Priority}]");
 
                 return new ResultWcsTaskDto(true, "WCS 虚拟创建任务");
             }
@@ -66,11 +125,9 @@ namespace WarehouseManagement.WcsTasks
                 return null;
             }
 
-            Log.Information($"WCS创建出入库订单号：[{orderCode}] 物料编号: [{plateCode}] 开始位置: [{startNode}] 终点位置: [{endNode}]");
-            StockOrderCreateDto stockOrderCreate =
-                new StockOrderCreateDto(orderCode, plateCode, startNode, endNode, taskType, priority);
+            Log.Information($"WCS创建出入库订单号：[{order.OrderCode}] 物料编号: [{order.PlateCode}] 开始位置: [{order.StartNode}] 终点位置: [{order.EndNode}] 产品号: [{order.ProductType}]");
             var response =await _httpClientFactory.PostAsync<StockOrderCreateDto, ResultWcsTaskDto>("TTWCS",
-                    $"{WCSServer}/wcs/dispatch/order/stockOrderCreate", stockOrderCreate);
+                    $"{WCSServer}/wcs/dispatch/order/stockOrderCreate", order);
 
             return response;
         }

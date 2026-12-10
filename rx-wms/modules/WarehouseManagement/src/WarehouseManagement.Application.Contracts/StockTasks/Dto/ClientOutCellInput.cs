@@ -11,7 +11,7 @@ namespace WarehouseManagement.StockTasks.Dto
         public string MaterialBarcode { get; set; }
 
         /// <summary>
-        /// 库位编码或库位名称。与物料条码至少填写一个。
+        /// WMS 库位编码、库位名称或已映射的 WCS 物理库位码（列-面-层-节-位）。与物料条码至少填写一个。
         /// </summary>
         public string CellCode { get; set; }
     }

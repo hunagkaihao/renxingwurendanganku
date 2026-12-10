@@ -590,6 +590,20 @@ namespace WarehouseManagement.StockTasks
                         (endCell.CellType == CellType.Station && !WcsDoorLayout.Contains(endCell.CellCode)))
                         throw new UserFriendlyException("任务柜门不在 WCS 实体窗口 12001–12022 范围内，无法下发任务");
 
+                    // WMS 继续保存库存库位码，只在下发报文中使用 WCS 物理码。
+                    var startNode = startCell.CellType == CellType.Cell
+                        ? _wcsApiManager.ResolveWcsStockCell(startCell.CellCode) : (Code: startCell.CellCode, ProductType: (int?)null);
+                    var endNode = endCell.CellType == CellType.Cell
+                        ? _wcsApiManager.ResolveWcsStockCell(endCell.CellCode) : (Code: endCell.CellCode, ProductType: (int?)null);
+                    // 移库两端产品号无法共用时，由 WCS 按各自库位推导。
+                    int? productType = (startCell.CellType, endCell.CellType) switch
+                    {
+                        (CellType.Cell, CellType.Cell) => startNode.ProductType == endNode.ProductType ? startNode.ProductType : null,
+                        (CellType.Cell, _) => startNode.ProductType,
+                        (_, CellType.Cell) => endNode.ProductType,
+                        _ => null
+                    };
+
                     stockTask.TaskStatus = TaskStatus.OrderCatched;
                     stockTask.TaskBeginTime = DateTime.Now.ToString();
                     //更新库位状态
@@ -602,10 +616,11 @@ namespace WarehouseManagement.StockTasks
                     return new StockOrderCreateDto(
                         reqCode,
                         box.MaterialBoxBarcode,
-                        stockTask.StartCellCode,
-                        stockTask.EndCellCode,
+                        startNode.Code,
+                        endNode.Code,
                         ToWcsTaskType(stockTask.TaskTypeCode),
-                        1);
+                        1,
+                        productType);
                 }
                 else
                 {
@@ -630,13 +645,7 @@ namespace WarehouseManagement.StockTasks
                 await unitOfWork.CompleteAsync();
             }
 
-            var result = await _wcsApiManager.StockOrderCreate(
-                stockOrder.OrderCode,
-                stockOrder.PlateCode,
-                stockOrder.StartNode,
-                stockOrder.EndNode,
-                stockOrder.TaskType,
-                stockOrder.Priority);
+            var result = await _wcsApiManager.StockOrderCreate(stockOrder);
 
             if (result == null)
             {
