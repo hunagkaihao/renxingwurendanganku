@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Linq;
 using Wcs.Dispatch;
 using Volo.Abp;
@@ -16,7 +17,7 @@ public class DispatchOrder : Entity<int>
     }
 
     public DispatchOrder(string orderCode, EnumDispatchOrderType orderType, string startNode, string endNode, int priority,
-        int? productType = null)
+        int? productType = null, string startCellCode = null, string endCellCode = null)
     {
         Check.NotNullOrEmpty(orderCode, nameof(orderCode));
         Check.NotNullOrEmpty(startNode, nameof(startNode));
@@ -26,6 +27,8 @@ public class DispatchOrder : Entity<int>
         OrderType = orderType;
         StartNode = startNode;
         EndNode = endNode;
+        StartCellCode = startCellCode;
+        EndCellCode = endCellCode;
         Priority = priority;
         ProductType = productType.HasValue ? Check.Range(productType.Value, nameof(productType), 1, 3) : null;
         PlateCode = string.Empty;
@@ -152,55 +155,57 @@ public class DispatchOrder : Entity<int>
     /// <returns></returns>
     public bool Validate(out string failedReason)
     {
+        string dispatchStartNode = DispatchStartNode;
+        string dispatchEndNode = DispatchEndNode;
         failedReason = string.Empty;
 
         Check.NotNullOrEmpty(OrderCode, nameof(OrderCode));
 
         if (OrderType == EnumDispatchOrderType.StockIn)
         {
-            if (!int.TryParse(StartNode, out int iStartNode))
-                failedReason = $"类型为StockIn的订单的起始点非库位，可转换为整数，但当前订单起始点为{StartNode}，无法转换成整数";
+            if (!int.TryParse(dispatchStartNode, out int iStartNode))
+                failedReason = $"类型为StockIn的订单的起始点非库位，可转换为整数，但当前订单起始点为{dispatchStartNode}，无法转换成整数";
 
-            string[] sects = EndNode.Split("-");
+            string[] sects = dispatchEndNode.Split("-");
             if (sects.Count() != 3)
             {
-                failedReason = $"类型为StockIn的订单的终点为库位，格式为xx-xx-xx，但当前订单终点为{EndNode}，格式不正确";
+                failedReason = $"类型为StockIn的订单的终点为库位，格式为xx-xx-xx，但当前订单终点为{dispatchEndNode}，格式不正确";
                 return false;
             }
 
             if (!int.TryParse(sects[0], out int row))
             {
-                failedReason = $"类型为StockIn的订单的终点为库位，当前订单终点为{EndNode}，其中排信息为{sects[0]}，无法转换成整数";
+                failedReason = $"类型为StockIn的订单的终点为库位，当前订单终点为{dispatchEndNode}，其中排信息为{sects[0]}，无法转换成整数";
                 return false;
             }
 
             if (!int.TryParse(sects[1], out int col))
             {
-                failedReason = $"类型为StockIn的订单的终点为库位，当前订单终点为{EndNode}，其中列信息为{sects[1]}，无法转换成整数";
+                failedReason = $"类型为StockIn的订单的终点为库位，当前订单终点为{dispatchEndNode}，其中列信息为{sects[1]}，无法转换成整数";
                 return false;
             }
 
             if (!int.TryParse(sects[2], out int layer))
             {
-                failedReason = $"类型为StockIn的订单的终点为库位，当前订单终点为{EndNode}，其中层信息为{sects[2]}，无法转换成整数";
+                failedReason = $"类型为StockIn的订单的终点为库位，当前订单终点为{dispatchEndNode}，其中层信息为{sects[2]}，无法转换成整数";
                 return false;
             }
 
             if (row <= 0)
             {
-                failedReason = $"类型为StockIn的订单的终点为库位，当前订单终点为{EndNode}，其中排信息为{sects[0]}，应大于0";
+                failedReason = $"类型为StockIn的订单的终点为库位，当前订单终点为{dispatchEndNode}，其中排信息为{sects[0]}，应大于0";
                 return false;
             }
 
             if (col <= 0)
             {
-                failedReason = $"类型为StockIn的订单的终点为库位，当前订单终点为{EndNode}，其中列信息为{sects[1]}，应大于0";
+                failedReason = $"类型为StockIn的订单的终点为库位，当前订单终点为{dispatchEndNode}，其中列信息为{sects[1]}，应大于0";
                 return false;
             }
 
             if (layer <= 0)
             {
-                failedReason = $"类型为StockIn的订单的终点为库位，当前订单终点为{EndNode}，其中层信息为{sects[2]}，应大于0";
+                failedReason = $"类型为StockIn的订单的终点为库位，当前订单终点为{dispatchEndNode}，其中层信息为{sects[2]}，应大于0";
                 return false;
             }
 
@@ -218,52 +223,52 @@ public class DispatchOrder : Entity<int>
         }
         else if (OrderType == EnumDispatchOrderType.StockOut)
         {
-            if (!int.TryParse(EndNode, out int iEndNode))
+            if (!int.TryParse(dispatchEndNode, out int iEndNode))
             {
-                failedReason = $"类型为StockOut的订单的终点非库位，可转换为整数，但当前订单终点为{EndNode}，无法转换成整数";
+                failedReason = $"类型为StockOut的订单的终点非库位，可转换为整数，但当前订单终点为{dispatchEndNode}，无法转换成整数";
                 return false;
             }
 
-            string[] sects = StartNode.Split("-");
+            string[] sects = dispatchStartNode.Split("-");
             if (sects.Count() != 3)
             {
-                failedReason = $"类型为StockOut的订单的起点为库位，格式为xx-xx-xx，但当前订单起点为{StartNode}，格式不正确";
+                failedReason = $"类型为StockOut的订单的起点为库位，格式为xx-xx-xx，但当前订单起点为{dispatchStartNode}，格式不正确";
                 return false;
             }
 
             if (!int.TryParse(sects[0], out int row))
             {
-                failedReason = $"类型为StockOut的订单的起点为库位，当前订单起点为{StartNode}，其中排信息为{sects[0]}，无法转换成整数";
+                failedReason = $"类型为StockOut的订单的起点为库位，当前订单起点为{dispatchStartNode}，其中排信息为{sects[0]}，无法转换成整数";
                 return false;
             }
 
             if (!int.TryParse(sects[1], out int col))
             {
-                failedReason = $"类型为StockOut的订单的起点为库位，当前订单起点为{StartNode}，其中列信息为{sects[1]}，无法转换成整数";
+                failedReason = $"类型为StockOut的订单的起点为库位，当前订单起点为{dispatchStartNode}，其中列信息为{sects[1]}，无法转换成整数";
                 return false;
             }
 
             if (!int.TryParse(sects[2], out int layer))
             {
-                failedReason = $"类型为StockOut的订单的起点为库位，当前订单起点为{StartNode}，其中层信息为{sects[2]}，无法转换成整数";
+                failedReason = $"类型为StockOut的订单的起点为库位，当前订单起点为{dispatchStartNode}，其中层信息为{sects[2]}，无法转换成整数";
                 return false;
             }
 
             if (row <= 0)
             {
-                failedReason = $"类型为StockOut的订单的起点为库位，当前订单起点为{StartNode}，其中排信息为{sects[0]}，应大于0";
+                failedReason = $"类型为StockOut的订单的起点为库位，当前订单起点为{dispatchStartNode}，其中排信息为{sects[0]}，应大于0";
                 return false;
             }
 
             if (col <= 0)
             {
-                failedReason = $"类型为StockOut的订单的起点为库位，当前订单起点为{StartNode}，其中列信息为{sects[1]}，应大于0";
+                failedReason = $"类型为StockOut的订单的起点为库位，当前订单起点为{dispatchStartNode}，其中列信息为{sects[1]}，应大于0";
                 return false;
             }
 
             if (layer <= 0)
             {
-                failedReason = $"类型为StockOut的订单的起点为库位，当前订单起点为{StartNode}，其中层信息为{sects[2]}，应大于0";
+                failedReason = $"类型为StockOut的订单的起点为库位，当前订单起点为{dispatchStartNode}，其中层信息为{sects[2]}，应大于0";
                 return false;
             }            
 
@@ -281,89 +286,89 @@ public class DispatchOrder : Entity<int>
         }
         else if (OrderType == EnumDispatchOrderType.Move)
         {
-            string[] sects = StartNode.Split("-");
+            string[] sects = dispatchStartNode.Split("-");
             if (sects.Count() != 3)
             {
-                failedReason = $"类型为Move的订单的起点为库位，格式为xx-xx-xx，但当前订单起点为{StartNode}，格式不正确";
+                failedReason = $"类型为Move的订单的起点为库位，格式为xx-xx-xx，但当前订单起点为{dispatchStartNode}，格式不正确";
                 return false;
             }
 
             if (!int.TryParse(sects[0], out int row))
             {
-                failedReason = $"类型为Move的订单的起点为库位，当前订单起点为{StartNode}，其中排信息为{sects[0]}，无法转换成整数";
+                failedReason = $"类型为Move的订单的起点为库位，当前订单起点为{dispatchStartNode}，其中排信息为{sects[0]}，无法转换成整数";
                 return false;
             }
 
             if (!int.TryParse(sects[1], out int col))
             {
-                failedReason = $"类型为Move的订单的起点为库位，当前订单起点为{StartNode}，其中列信息为{sects[1]}，无法转换成整数";
+                failedReason = $"类型为Move的订单的起点为库位，当前订单起点为{dispatchStartNode}，其中列信息为{sects[1]}，无法转换成整数";
                 return false;
             }
 
             if (!int.TryParse(sects[2], out int layer))
             {
-                failedReason = $"类型为Move的订单的起点为库位，当前订单起点为{StartNode}，其中层信息为{sects[2]}，无法转换成整数";
+                failedReason = $"类型为Move的订单的起点为库位，当前订单起点为{dispatchStartNode}，其中层信息为{sects[2]}，无法转换成整数";
                 return false;
             }
 
             if (row <= 0)
             {
-                failedReason = $"类型为Move的订单的起点为库位，当前订单起点为{StartNode}，其中排信息为{sects[0]}，应大于0";
+                failedReason = $"类型为Move的订单的起点为库位，当前订单起点为{dispatchStartNode}，其中排信息为{sects[0]}，应大于0";
                 return false;
             }
 
             if (col <= 0)
             {
-                failedReason = $"类型为Move的订单的起点为库位，当前订单起点为{StartNode}，其中列信息为{sects[1]}，应大于0";
+                failedReason = $"类型为Move的订单的起点为库位，当前订单起点为{dispatchStartNode}，其中列信息为{sects[1]}，应大于0";
                 return false;
             }
 
             if (layer <= 0)
             {
-                failedReason = $"类型为Move的订单的起点为库位，当前订单起点为{StartNode}，其中层信息为{sects[2]}，应大于0";
+                failedReason = $"类型为Move的订单的起点为库位，当前订单起点为{dispatchStartNode}，其中层信息为{sects[2]}，应大于0";
                 return false;
             }
 
-            sects = EndNode.Split("-");
+            sects = dispatchEndNode.Split("-");
             if (sects.Count() != 3)
             {
-                failedReason = $"类型为Move的订单的终点为库位，格式为xx-xx-xx，但当前订单终点为{EndNode}，格式不正确";
+                failedReason = $"类型为Move的订单的终点为库位，格式为xx-xx-xx，但当前订单终点为{dispatchEndNode}，格式不正确";
                 return false;
             }
 
             if (!int.TryParse(sects[0], out row))
             {
-                failedReason = $"类型为Move的订单的终点为库位，当前订单终点为{EndNode}，其中排信息为{sects[0]}，无法转换成整数";
+                failedReason = $"类型为Move的订单的终点为库位，当前订单终点为{dispatchEndNode}，其中排信息为{sects[0]}，无法转换成整数";
                 return false;
             }
 
             if (!int.TryParse(sects[1], out col))
             {
-                failedReason = $"类型为Move的订单的终点为库位，当前订单终点为{EndNode}，其中列信息为{sects[1]}，无法转换成整数";
+                failedReason = $"类型为Move的订单的终点为库位，当前订单终点为{dispatchEndNode}，其中列信息为{sects[1]}，无法转换成整数";
                 return false;
             }
 
             if (!int.TryParse(sects[2], out layer))
             {
-                failedReason = $"类型为Move的订单的终点为库位，当前订单终点为{EndNode}，其中层信息为{sects[2]}，无法转换成整数";
+                failedReason = $"类型为Move的订单的终点为库位，当前订单终点为{dispatchEndNode}，其中层信息为{sects[2]}，无法转换成整数";
                 return false;
             }
 
             if (row <= 0)
             {
-                failedReason = $"类型为Move的订单的终点为库位，当前订单终点为{EndNode}，其中排信息为{sects[0]}，应大于0";
+                failedReason = $"类型为Move的订单的终点为库位，当前订单终点为{dispatchEndNode}，其中排信息为{sects[0]}，应大于0";
                 return false;
             }
 
             if (col <= 0)
             {
-                failedReason = $"类型为Move的订单的终点为库位，当前订单终点为{EndNode}，其中列信息为{sects[1]}，应大于0";
+                failedReason = $"类型为Move的订单的终点为库位，当前订单终点为{dispatchEndNode}，其中列信息为{sects[1]}，应大于0";
                 return false;
             }
 
             if (layer <= 0)
             {
-                failedReason = $"类型为Move的订单的终点为库位，当前订单终点为{EndNode}，其中层信息为{sects[2]}，应大于0";
+                failedReason = $"类型为Move的订单的终点为库位，当前订单终点为{dispatchEndNode}，其中层信息为{sects[2]}，应大于0";
                 return false;
             }
 
@@ -381,89 +386,89 @@ public class DispatchOrder : Entity<int>
         }
         else
         {
-            string[] sects = StartNode.Split("-");
+            string[] sects = dispatchStartNode.Split("-");
             if (sects.Count() != 3)
             {
-                failedReason = $"类型为CheckDown的订单的起点为库位，格式为xx-xx-xx，但当前订单起点为{StartNode}，格式不正确";
+                failedReason = $"类型为CheckDown的订单的起点为库位，格式为xx-xx-xx，但当前订单起点为{dispatchStartNode}，格式不正确";
                 return false;
             }
 
             if (!int.TryParse(sects[0], out int startRow))
             {
-                failedReason = $"类型为CheckDown的订单的起点为库位，当前订单起点为{StartNode}，其中排信息为{sects[0]}，无法转换成整数";
+                failedReason = $"类型为CheckDown的订单的起点为库位，当前订单起点为{dispatchStartNode}，其中排信息为{sects[0]}，无法转换成整数";
                 return false;
             }
 
             if (!int.TryParse(sects[1], out int startCol))
             {
-                failedReason = $"类型为CheckDown的订单的起点为库位，当前订单起点为{StartNode}，其中列信息为{sects[1]}，无法转换成整数";
+                failedReason = $"类型为CheckDown的订单的起点为库位，当前订单起点为{dispatchStartNode}，其中列信息为{sects[1]}，无法转换成整数";
                 return false;
             }
 
             if (!int.TryParse(sects[2], out int startLayer))
             {
-                failedReason = $"类型为CheckDown的订单的起点为库位，当前订单起点为{StartNode}，其中层信息为{sects[2]}，无法转换成整数";
+                failedReason = $"类型为CheckDown的订单的起点为库位，当前订单起点为{dispatchStartNode}，其中层信息为{sects[2]}，无法转换成整数";
                 return false;
             }
 
-            sects = EndNode.Split("-");
+            sects = dispatchEndNode.Split("-");
             if (sects.Count() != 3)
             {
-                failedReason = $"类型为CheckDown的订单的终点为库位，格式为xx-xx-xx，但当前订单终点为{EndNode}，格式不正确";
+                failedReason = $"类型为CheckDown的订单的终点为库位，格式为xx-xx-xx，但当前订单终点为{dispatchEndNode}，格式不正确";
                 return false;
             }
 
             if (!int.TryParse(sects[0], out int endRow))
             {
-                failedReason = $"类型为CheckDown的订单的终点为库位，当前订单终点为{EndNode}，其中排信息为{sects[0]}，无法转换成整数";
+                failedReason = $"类型为CheckDown的订单的终点为库位，当前订单终点为{dispatchEndNode}，其中排信息为{sects[0]}，无法转换成整数";
                 return false;
             }
 
             if (!int.TryParse(sects[1], out int endCol))
             {
-                failedReason = $"类型为CheckDown的订单的终点为库位，当前订单终点为{EndNode}，其中列信息为{sects[1]}，无法转换成整数";
+                failedReason = $"类型为CheckDown的订单的终点为库位，当前订单终点为{dispatchEndNode}，其中列信息为{sects[1]}，无法转换成整数";
                 return false;
             }
 
             if (!int.TryParse(sects[2], out int endLayer))
             {
-                failedReason = $"类型为CheckDown的订单的终点为库位，当前订单终点为{EndNode}，其中层信息为{sects[2]}，无法转换成整数";
+                failedReason = $"类型为CheckDown的订单的终点为库位，当前订单终点为{dispatchEndNode}，其中层信息为{sects[2]}，无法转换成整数";
                 return false;
             }
 
             if (startRow <= 0)
             {
-                failedReason = $"类型为CheckDown的订单的起点为库位，当前订单起点为{StartNode}，其中排信息为{sects[0]}，应大于0";
+                failedReason = $"类型为CheckDown的订单的起点为库位，当前订单起点为{dispatchStartNode}，其中排信息为{sects[0]}，应大于0";
                 return false;
             }
 
             if (startCol <= 0)
             {
-                failedReason = $"类型为CheckDown的订单的起点为库位，当前订单起点为{StartNode}，其中列信息为{sects[1]}，应大于0";
+                failedReason = $"类型为CheckDown的订单的起点为库位，当前订单起点为{dispatchStartNode}，其中列信息为{sects[1]}，应大于0";
                 return false;
             }
 
             if (startLayer <= 0)
             {
-                failedReason = $"类型为CheckDown的订单的起点为库位，当前订单起点为{StartNode}，其中层信息为{sects[2]}，应大于0";
+                failedReason = $"类型为CheckDown的订单的起点为库位，当前订单起点为{dispatchStartNode}，其中层信息为{sects[2]}，应大于0";
                 return false;
             }
 
             if (endRow <= 0)
             {
-                failedReason = $"类型为CheckDown的订单的终点为库位，当前订单终点为{EndNode}，其中排信息为{sects[0]}，应大于0";
+                failedReason = $"类型为CheckDown的订单的终点为库位，当前订单终点为{dispatchEndNode}，其中排信息为{sects[0]}，应大于0";
                 return false;
             }
 
             if (endCol <= 0)
             {
-                failedReason = $"类型为CheckDown的订单的终点为库位，当前订单终点为{EndNode}，其中列信息为{sects[1]}，应大于0";
+                failedReason = $"类型为CheckDown的订单的终点为库位，当前订单终点为{dispatchEndNode}，其中列信息为{sects[1]}，应大于0";
                 return false;
             }
 
             if (endLayer <= 0)
             {
-                failedReason = $"类型为CheckDown的订单的终点为库位，当前订单终点为{EndNode}，其中层信息为{sects[2]}，应大于0";
+                failedReason = $"类型为CheckDown的订单的终点为库位，当前订单终点为{dispatchEndNode}，其中层信息为{sects[2]}，应大于0";
                 return false;
             }
 
@@ -504,6 +509,22 @@ public class DispatchOrder : Entity<int>
     [StringLength(50)]
     [Required]
     public string EndNode { get; private set; } = string.Empty;     //物流终点
+
+    /// <summary>五段起点库位码匹配到的内部库位标识。原有三段编码和设备编号使用 StartNode。</summary>
+    [StringLength(50)]
+    public string StartCellCode { get; private set; }
+
+    /// <summary>五段终点库位码匹配到的内部库位标识。原有三段编码和设备编号使用 EndNode。</summary>
+    [StringLength(50)]
+    public string EndCellCode { get; private set; }
+
+    /// <summary>供调度使用的库位或设备起点编码。</summary>
+    [NotMapped]
+    public string DispatchStartNode => StartCellCode ?? StartNode;
+
+    /// <summary>供调度使用的库位或设备终点编码。</summary>
+    [NotMapped]
+    public string DispatchEndNode => EndCellCode ?? EndNode;
 
     public EnumDispatchOrderState State { get; private set; }
 

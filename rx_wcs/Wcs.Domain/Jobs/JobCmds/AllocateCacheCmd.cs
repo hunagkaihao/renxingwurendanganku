@@ -114,13 +114,13 @@ namespace Wcs.Jobs.JobCmds
 
                 if (order.OrderType == EnumDispatchOrderType.Move)
                 {
-                    var startCell = _cellRepository.FindByCellCodeAsync(order.StartNode).GetAwaiter().GetResult();
+                    var startCell = _cellRepository.FindByCellCodeAsync(order.DispatchStartNode).GetAwaiter().GetResult();
                     if (startCell == null)
-                        throw new Exception($"当前命令属于移库任务，但移库任务的起始库位{order.StartNode}不存在");
+                        throw new Exception($"当前命令属于移库任务，但移库任务的起始库位{order.DispatchStartNode}不存在");
 
-                    var endCell = _cellRepository.FindByCellCodeAsync(order.EndNode).GetAwaiter().GetResult();
+                    var endCell = _cellRepository.FindByCellCodeAsync(order.DispatchEndNode).GetAwaiter().GetResult();
                     if (endCell == null)
-                        throw new Exception($"当前命令属于移库任务，但移库任务的终止库位{order.EndNode}不存在");
+                        throw new Exception($"当前命令属于移库任务，但移库任务的终止库位{order.DispatchEndNode}不存在");
 
                     if (startCell.Row == endCell.Row)
                     {

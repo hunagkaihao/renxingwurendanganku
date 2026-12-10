@@ -98,6 +98,9 @@ public class OrderService : WcsAppService, IOrderService
     /// <summary>按旧库位码或列-面-节-层-位查找已有库位，供订单沿用库位的内部标识。</summary>
     private async Task<DispatchCell> FindStockCellAsync(string code)
     {
+        if (code.Length > 50)
+            return null;
+
         string[] parts = code.Split('-');
         if (parts.Length == 3)
             return await _cellRepository.FindByCellCodeAsync(code).ConfigureAwait(false);
@@ -122,6 +125,10 @@ public class OrderService : WcsAppService, IOrderService
 
         return cells.SingleOrDefault();
     }
+
+    /// <summary>提交的库位码与内部标识不同时保存映射，设备节点无需映射。</summary>
+    private static string GetDispatchCellCode(string node, DispatchCell cell) =>
+        cell != null && cell.CellCode != node ? cell.CellCode : null;
 
     /// <summary>校验显式产品号是否与出入库或移库涉及的物理库区一致。</summary>
     private string GetStockProductTypeError(int? productType, DispatchCell startCell, DispatchCell endCell)
@@ -251,8 +258,9 @@ public class OrderService : WcsAppService, IOrderService
             }
 
             DispatchOrder order =
-                new DispatchOrder(para.orderCode, orderType, startCell?.CellCode ?? para.startNode,
-                    endCell?.CellCode ?? para.endNode, para.priority, para.productType);
+                new DispatchOrder(para.orderCode, orderType, para.startNode, para.endNode, para.priority, para.productType,
+                    startCellCode: GetDispatchCellCode(para.startNode, startCell),
+                    endCellCode: GetDispatchCellCode(para.endNode, endCell));
 
             order.SetPlate(para.plateCode, cellSpecs);
 
@@ -372,8 +380,9 @@ public class OrderService : WcsAppService, IOrderService
                 orderType = EnumDispatchOrderType.Move;
             }
 
-            DispatchOrder order = new DispatchOrder(od.orderCode, orderType, startCell?.CellCode ?? od.startNode,
-                    endCell?.CellCode ?? od.endNode, od.priority, od.productType);
+            DispatchOrder order = new DispatchOrder(od.orderCode, orderType, od.startNode, od.endNode, od.priority, od.productType,
+                startCellCode: GetDispatchCellCode(od.startNode, startCell),
+                endCellCode: GetDispatchCellCode(od.endNode, endCell));
             order.SetPlate(od.plateCode, cellSpecs);
             orders.Add(order);
         }

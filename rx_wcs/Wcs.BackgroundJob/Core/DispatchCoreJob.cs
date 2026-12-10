@@ -1107,29 +1107,31 @@ public class DispatchCoreJob : IHostedService, IDisposable
 
             //order的StartNode和EndNode可能是库位，若是库位需要转换成对应的设备节点，才能定位过程
             //若是库位，则格式为：zz-xx-yy，若是设备节点，则为数字，根据这些特征来判断StartNode和EndNode的类型
+            string dispatchStartNode = order.DispatchStartNode;
+            string dispatchEndNode = order.DispatchEndNode;
             string startNode = string.Empty, endNode = string.Empty;
 
-            if (int.TryParse(order.StartNode, out int iStartNode)) //符合设备节点的特点
-                startNode = order.StartNode;
+            if (int.TryParse(dispatchStartNode, out int iStartNode)) //符合设备节点的特点
+                startNode = dispatchStartNode;
             else
             {
-                string[] sections = order.StartNode.Split("-");
+                string[] sections = dispatchStartNode.Split("-");
 
                 if (sections.Length != 3) //不符合库位格式
-                    throw new Exception($"订单{order.OrderCode}的起始节点为{order.StartNode}，既不是设备节点，也不是库位");
+                    throw new Exception($"订单{order.OrderCode}的起始节点为{dispatchStartNode}，既不是设备节点，也不是库位");
 
                 if (!int.TryParse(sections[0], out int row))
-                    throw new Exception($"订单{order.OrderCode}的起始节点{order.StartNode}是库位，但其中排{sections[0]}无法转换成int");
+                    throw new Exception($"订单{order.OrderCode}的起始节点{dispatchStartNode}是库位，但其中排{sections[0]}无法转换成int");
 
                 if (!int.TryParse(sections[1], out int col))
-                    throw new Exception($"订单{order.OrderCode}的起始节点{order.StartNode}是库位，但其中列{sections[1]}无法转换成int");
+                    throw new Exception($"订单{order.OrderCode}的起始节点{dispatchStartNode}是库位，但其中列{sections[1]}无法转换成int");
 
                 if (!int.TryParse(sections[2], out int layer))
-                    throw new Exception($"订单{order.OrderCode}的起始节点{order.StartNode}是库位，但其中层{sections[2]}无法转换成int");
+                    throw new Exception($"订单{order.OrderCode}的起始节点{dispatchStartNode}是库位，但其中层{sections[2]}无法转换成int");
 
-                DispatchCell cell = await _cellRepository.FindByCellCodeAsync(order.StartNode).ConfigureAwait(false);
+                DispatchCell cell = await _cellRepository.FindByCellCodeAsync(dispatchStartNode).ConfigureAwait(false);
                 if (cell == null)
-                    throw new Exception($"订单{order.OrderCode}的起始节点{order.StartNode}是库位，但此库位未定义");
+                    throw new Exception($"订单{order.OrderCode}的起始节点{dispatchStartNode}是库位，但此库位未定义");
 
                 if (od.OrderType == EnumDispatchOrderType.CheckDown ||
                     od.OrderType == EnumDispatchOrderType.StockIn ||
@@ -1142,27 +1144,27 @@ public class DispatchCoreJob : IHostedService, IDisposable
                 //startNode = cell.RelativeNode;
             }
 
-            if (int.TryParse(order.EndNode, out int iEndNode)) //符合设备节点的特点
-                endNode = order.EndNode;
+            if (int.TryParse(dispatchEndNode, out int iEndNode)) //符合设备节点的特点
+                endNode = dispatchEndNode;
             else
             {
-                string[] sections = order.EndNode.Split("-");
+                string[] sections = dispatchEndNode.Split("-");
 
                 if (sections.Length != 3) //不符合库位格式
-                    throw new Exception($"订单{order.OrderCode}的终止节点为{order.EndNode}，既不是设备节点，也不是库位");
+                    throw new Exception($"订单{order.OrderCode}的终止节点为{dispatchEndNode}，既不是设备节点，也不是库位");
 
                 if (!int.TryParse(sections[0], out int row))
-                    throw new Exception($"订单{order.OrderCode}的终止节点{order.EndNode}是库位，但其中排{sections[0]}无法转换成int");
+                    throw new Exception($"订单{order.OrderCode}的终止节点{dispatchEndNode}是库位，但其中排{sections[0]}无法转换成int");
 
                 if (!int.TryParse(sections[1], out int col))
-                    throw new Exception($"订单{order.OrderCode}的终止节点{order.EndNode}是库位，但其中列{sections[1]}无法转换成int");
+                    throw new Exception($"订单{order.OrderCode}的终止节点{dispatchEndNode}是库位，但其中列{sections[1]}无法转换成int");
 
                 if (!int.TryParse(sections[2], out int layer))
-                    throw new Exception($"订单{order.OrderCode}的终止节点{order.EndNode}是库位，但其中层{sections[2]}无法转换成int");
+                    throw new Exception($"订单{order.OrderCode}的终止节点{dispatchEndNode}是库位，但其中层{sections[2]}无法转换成int");
 
-                DispatchCell cell = await _cellRepository.FindByCellCodeAsync(order.EndNode).ConfigureAwait(false);
+                DispatchCell cell = await _cellRepository.FindByCellCodeAsync(dispatchEndNode).ConfigureAwait(false);
                 if (cell == null)
-                    throw new Exception($"订单{order.OrderCode}的终止节点{order.EndNode}是库位，但此库位未定义");
+                    throw new Exception($"订单{order.OrderCode}的终止节点{dispatchEndNode}是库位，但此库位未定义");
 
                 if (od.OrderType == EnumDispatchOrderType.CheckDown ||
                     od.OrderType == EnumDispatchOrderType.StockIn ||
@@ -1187,8 +1189,8 @@ public class DispatchCoreJob : IHostedService, IDisposable
             {
                 OrderCode = order.OrderCode,
                 PlateCode = order.PlateCode,
-                StartNode = order.StartNode,
-                EndNode = order.EndNode,
+                StartNode = dispatchStartNode,
+                EndNode = dispatchEndNode,
                 CachePos = -1,
                 ProcessId = process.Id,
                 Priority = order.Priority,
