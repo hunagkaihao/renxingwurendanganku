@@ -150,12 +150,6 @@ namespace WarehouseManagement.StockTasks
         {
             return await _stockTaskAppService.BatBoxInByArea(input);
         }
-        [HttpPost("clientInCell")]
-        [SwaggerOperation(summary: "一体机创建物料入库任务", Tags = new[] { "StockTasks" })]
-        public async Task<bool> TaskAssignUseRfid(string rfid)
-        {
-            return await _stockTaskAppService.TaskAssignUseRfid(rfid);
-        }
         [HttpPost("createWCSOut")]
         [SwaggerOperation(summary: "创建物料出库预约任务", Tags = new[] { "StockTasks" })]
         public async Task<StockTaskDto> CreateWCSOut(CreateStockOutTaskDto input)

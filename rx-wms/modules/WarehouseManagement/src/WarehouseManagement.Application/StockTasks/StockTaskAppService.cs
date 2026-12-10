@@ -602,37 +602,7 @@ namespace WarehouseManagement.StockTasks
             return base.ObjectMapper.Map<StockTask, StockTaskDto>(stockTask);
         }
    
-        //一体机扫码档案盒rfid下达wcs任务打开柜门
-        [UnitOfWork]
-        public async Task<bool> TaskAssignUseRfid(string rfid)
-        {
-            OpenDoorDto openDoorDto = new();
-            //找到档案盒
-            var box = await _materialBoxRepository.FindByRfidCodeAsync(rfid);
-            if (box == null)
-            {
-                throw new UserFriendlyException("档案盒不存在!!");
-            }
-            // 一体机流程使用已扫描到的容器创建任务，不走外部预约接口的物料建档参数校验。
-            var stockTask = await _stockTaskManagement.CreateWCSIn(
-                TaskType.NPFullStockIn.ToString(),
-                box);
-            var stock = base.ObjectMapper.Map<StockTask, StockTaskDto>(stockTask);
-            if (stock == null)
-            {
-                throw new UserFriendlyException(message: "创建任务失败");
-            }
-            //分配库位并下发任务给WCS
-            await WCSSetCell(stock.Id);
-            
-            //开柜门
-            openDoorDto.OrderCode = stock.Id.ToString();
-            await _wcsApiManager.OpenDoorForOrder(openDoorDto);
-
-            return true;
-        }
-        
-        //一体机扫码档案盒rfid下达wcs任务打开柜门
+        // 一体机按完整物料条码或库位创建并下发普通出库任务。
         [UnitOfWork]
         public async Task<StockTaskDto> ClientOutCell(ClientOutCellInput input)
         {

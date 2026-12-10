@@ -57,10 +57,12 @@ public class StockInReservationRegression_Tests
     public async Task Reservation_without_target_allocates_an_available_cell()
     {
         var fixture = new ReservationFixture();
+        fixture.AddCell(3, "11001", CellType.Station).Cell_y = -1;
         var result = await fixture.Service.CreateWCSIn(fixture.Request());
 
         var order = await fixture.Manager.PrepareWcsStockOrderAsync(result.Id);
 
+        order.StartNode.ShouldBe("12022");
         order.EndNode.ShouldBe(fixture.Target.CellCode);
     }
 
@@ -110,10 +112,26 @@ public class StockInReservationRegression_Tests
     {
         var fixture = new ReservationFixture();
         var result = await fixture.Service.CreateWCSIn(fixture.Request("1-2-1"));
-        fixture.Target.SetRunStatus(CellRunStatus.Selected.ToString());
+        var competingTask = fixture.AddTask(TaskType.NPFullStockIn, StockTaskStatus.WaitingExecute);
+        competingTask.EndCellId = fixture.Target.Id;
 
         await Should.ThrowAsync<UserFriendlyException>(() => fixture.Manager.PrepareWcsStockOrderAsync(result.Id));
 
+        fixture.Tasks.Single(task => task.Id == result.Id).TaskStatus.ShouldBe(StockTaskStatus.WaitingExecute);
+    }
+
+    /// <summary>阻止旧门号预约任务下发。</summary>
+    [Theory]
+    [InlineData("11001")]
+    [InlineData("120008")]
+    [InlineData("12023")]
+    public async Task Existing_reservation_is_not_dispatched_to_a_non_physical_door(string nonPhysicalDoor)
+    {
+        var fixture = new ReservationFixture();
+        var reservation = await fixture.Service.CreateWCSIn(fixture.Request());
+        fixture.Station.CellCode = nonPhysicalDoor;
+
+        await Should.ThrowAsync<UserFriendlyException>(() => fixture.Manager.PrepareWcsStockOrderAsync(reservation.Id));
         fixture.Tasks.Single().TaskStatus.ShouldBe(StockTaskStatus.WaitingExecute);
     }
 
@@ -276,7 +294,7 @@ public class StockInReservationRegression_Tests
         public ReservationFixture()
         {
             Target = AddCell(2, "1-2-1");
-            Station = AddCell(1, "1-1-1", CellType.Station);
+            Station = AddCell(1, "12022", CellType.Station);
             var cellRepository = new Mock<ICellRepository>();
             cellRepository.Setup(repository => repository.FindByIdAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                 .Returns((int id, bool details, CancellationToken token) => Task.FromResult(_cells.SingleOrDefault(cell => cell.Id == id)));

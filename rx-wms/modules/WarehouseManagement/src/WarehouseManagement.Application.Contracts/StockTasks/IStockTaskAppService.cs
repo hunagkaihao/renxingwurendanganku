@@ -85,12 +85,6 @@ namespace WarehouseManagement.StockTasks
 
 
         /// <summary>
-        /// 一体机根据rfid下达任务
-        /// </summary>
-        /// <param name="rfid"></param>
-        /// <returns></returns>
-        Task<bool> TaskAssignUseRfid(string rfid);
-        /// <summary>
         /// 一体机出库
         /// </summary>
         /// <param name="input">客户端出库请求</param>

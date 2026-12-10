@@ -38,7 +38,7 @@ namespace Lion.AbpPro.Tests.Users
             var fixture = new RegistrationFixture();
             fixture.CurrentUser.IsInRole("admin").Returns(false);
             await Assert.ThrowsAsync<AbpAuthorizationException>(() => fixture.Service.CheckAccessAsync());
-            await Assert.ThrowsAsync<AbpAuthorizationException>(() => fixture.Service.CreateUserAsync(new IdentityUserCreateDto()));
+            await Assert.ThrowsAsync<AbpAuthorizationException>(() => fixture.Service.CreateUserAsync(new CreateTerminalUserInput()));
             await Assert.ThrowsAsync<AbpAuthorizationException>(() => fixture.Service.EnrollAsync(fixture.User.Id, fixture.FaceInput));
             Assert.Empty(fixture.Bindings);
             Assert.Equal(0, fixture.Handler.RequestCount);
@@ -63,12 +63,14 @@ namespace Lion.AbpPro.Tests.Users
         public async Task New_Person_Uses_Existing_Account_Creation()
         {
             var fixture = new RegistrationFixture();
-            await Assert.ThrowsAsync<UserFriendlyException>(() => fixture.Service.CreateUserAsync(new IdentityUserCreateDto()));
-            var input = new IdentityUserCreateDto { UserName = "operator", Password = "Example123!", Email = "operator@example.com", RoleNames = new[] { "operator" } };
-            fixture.Users.CreateAsync(input).Returns(new IdentityUserDto { Id = fixture.User.Id, UserName = input.UserName });
+            await Assert.ThrowsAsync<UserFriendlyException>(() => fixture.Service.CreateUserAsync(new CreateTerminalUserInput()));
+            var input = new CreateTerminalUserInput { UserName = "operator", Name = "操作员", Password = "Example123!", Email = "operator@example.com", RoleNames = new[] { "operator" } };
+            fixture.Users.CreateAsync(Arg.Any<IdentityUserCreateDto>()).Returns(new IdentityUserDto { Id = fixture.User.Id, UserName = input.UserName });
             var result = await fixture.Service.CreateUserAsync(input);
             Assert.Equal(fixture.User.Id, result.Id);
-            await fixture.Users.Received(1).CreateAsync(input);
+            await fixture.Users.Received(1).CreateAsync(Arg.Is<IdentityUserCreateDto>(mapped => mapped.UserName == input.UserName
+                && mapped.Name == input.Name && mapped.Email == input.Email && mapped.Password == input.Password
+                && mapped.RoleNames.SequenceEqual(input.RoleNames) && mapped.IsActive));
             Assert.Equal(0, fixture.Handler.RequestCount);
         }
 
@@ -208,7 +210,7 @@ namespace Lion.AbpPro.Tests.Users
                 biometricNumbers.AllocateAsync("vein").Returns(_ => Bindings.Where(item => item.FingerId.HasValue)
                     .Select(item => item.FingerId.Value).DefaultIfEmpty(201).Max() + 1);
                 Service = new TerminalRegistrationAppService(Users, Substitute.For<IIdentityRoleAppService>(), repository,
-                    bindings, manager, clients, options, biometricNumbers);
+                    bindings, manager, clients, options, biometricNumbers, null, null);
                 var filter = Substitute.For<IDataFilter>();
                 filter.Disable<IMultiTenant>().Returns(Substitute.For<IDisposable>());
                 var guid = Substitute.For<IGuidGenerator>();
