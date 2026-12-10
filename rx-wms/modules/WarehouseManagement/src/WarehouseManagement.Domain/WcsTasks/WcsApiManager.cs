@@ -10,6 +10,7 @@ using Lion.AbpPro.ConfigurationOptions;
 using Lion.AbpPro.Extension.Customs.Http;
 using Microsoft.Extensions.Options;
 using Serilog;
+using Volo.Abp;
 using WarehouseManagement.WcsTasks.Dto;
 using WcsCheckCell = WarehouseManagement.WcsTasks.Dto.Cells;
 
@@ -29,6 +30,14 @@ namespace WarehouseManagement.WcsTasks
             WCSServer = wCSOptions.Value.Server;
             WCSEnable = wCSOptions.Value.Enable;
             WCSSimulation = wCSOptions.Value.WCSSimulation;
+        }
+
+        /// <summary>从 WCS 读取指定仓库和物料规格的物理库位顺序，供 WMS 筛选空闲库位。</summary>
+        public async Task<string[]> GetRackStorageOrderAsync(int warehouseId, string cellModel)
+        {
+            return await _httpClientFactory.GetAsync<string[]>("TTWCS",
+                $"{WCSServer}/wcs/dispatch/rackStorageOrder?warehouseId={warehouseId}&cellModel={Uri.EscapeDataString(cellModel)}")
+                ?? throw new UserFriendlyException("WCS 未返回货架库位顺序");
         }
 
         /// <summary>

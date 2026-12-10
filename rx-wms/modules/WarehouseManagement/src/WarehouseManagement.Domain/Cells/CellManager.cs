@@ -8,6 +8,7 @@ using Volo.Abp;
 using Volo.Abp.Settings;
 using Lion.AbpPro.Settings.Dtos;
 using Lion.AbpPro.Settings;
+using WarehouseManagement.WcsTasks;
 
 namespace WarehouseManagement.Cells
 {
@@ -15,6 +16,8 @@ namespace WarehouseManagement.Cells
     {
         private readonly ICellRepository _cellRepository;
         private readonly ISettingAppService _settingDefinitionManager;
+        /// <summary>读取 WCS 的物理库位顺序。</summary>
+        private readonly WcsApiManager _wcsApiManager;
         //private readonly IDistributedCache<Cell> _cache;//设置缓存
 
         //    public CellManager(
@@ -29,13 +32,15 @@ namespace WarehouseManagement.Cells
         public bool XBigToSmall { get; set; }
         //public bool WCSEnable { get; set; }
         public CellManager(
-            ICellRepository cellRepository , IOptionsSnapshot<AllocationRulesOptions> options , ISettingAppService settingDefinitionManager)
+            ICellRepository cellRepository , IOptionsSnapshot<AllocationRulesOptions> options , ISettingAppService settingDefinitionManager,
+            WcsApiManager wcsApiManager)
         {
             _cellRepository = cellRepository;
             ZBigToSmall = options.Value.ZBigToSmall;
             YBigToSmall = options.Value.YBigToSmall;
             XBigToSmall = options.Value.XBigToSmall;
             _settingDefinitionManager = settingDefinitionManager;
+            _wcsApiManager = wcsApiManager;
         }
 
         /// <summary>
@@ -526,14 +531,10 @@ namespace WarehouseManagement.Cells
         /// </summary>
         /// <param name="warehouseId">仓库id</param>
         /// <param name="cellModel">库位规格</param>
-        /// <returns></returns>
-        public async Task<Cell> GetEmptyCell(int warehouseId, string cellModel)
+        /// <param name="forStorage">作为入库目标时，膜料和粒料按 WCS 物理顺序分配。</param>
+        /// <returns>首个可用库位；无可用库位时为空。</returns>
+        public async Task<Cell> GetEmptyCell(int warehouseId, string cellModel, bool forStorage = false)
         {
-            // 是否启用排列层从大到小的规则
-            ZBigToSmall = Convert.ToBoolean(await _settingDefinitionManager.GetSetting("ZBigToSmall")); 
-            XBigToSmall = Convert.ToBoolean(await _settingDefinitionManager.GetSetting("XBigToSmall"));
-            YBigToSmall = Convert.ToBoolean(await _settingDefinitionManager.GetSetting("YBigToSmall"));
-            
             // 获取可用的空库位  符合料箱类型
             var cellList = await _cellRepository.GetListAsync(
                     f => f.WarehouseId == warehouseId & 
@@ -545,7 +546,23 @@ namespace WarehouseManagement.Cells
             {
                 throw new UserFriendlyException("无可用库位");
             }
-            
+
+            if (forStorage && UsesRackStorageOrder(cellModel))
+            {
+                var candidates = cellList.Where(cell => string.IsNullOrWhiteSpace(cell.MaterialCode))
+                    .ToDictionary(cell => cell.CellCode, StringComparer.Ordinal);
+                if (candidates.Count == 0)
+                    return null;
+
+                var orderedCodes = await _wcsApiManager.GetRackStorageOrderAsync(warehouseId, cellModel);
+                return orderedCodes.Select(code => candidates.GetValueOrDefault(code)).FirstOrDefault(cell => cell != null);
+            }
+
+            // 其他分配场景继续使用可配置的排、列、层方向。
+            ZBigToSmall = Convert.ToBoolean(await _settingDefinitionManager.GetSetting("ZBigToSmall"));
+            XBigToSmall = Convert.ToBoolean(await _settingDefinitionManager.GetSetting("XBigToSmall"));
+            YBigToSmall = Convert.ToBoolean(await _settingDefinitionManager.GetSetting("YBigToSmall"));
+
             //按配置规则执行
             if(ZBigToSmall)
             {
@@ -610,6 +627,9 @@ namespace WarehouseManagement.Cells
                 }
             }
         }
+
+        /// <summary>判断入库物料规格是否使用现场密集架的物理存放顺序。</summary>
+        public static bool UsesRackStorageOrder(string cellModel) => cellModel is "ML" or "LL";
         
     }
 }

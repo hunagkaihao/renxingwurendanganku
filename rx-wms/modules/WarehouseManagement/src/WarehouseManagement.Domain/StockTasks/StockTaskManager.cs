@@ -509,20 +509,20 @@ namespace WarehouseManagement.StockTasks
                     // 分配目标库位
                     if (stockTask.EndCellId == 0 || stockTask.EndCellId == null)
                     {
-                        //优先分配上一个出库库位
+                        // 膜料和粒料按物理顺序分配，其他规格优先沿用上次出库库位。
                         if(stockTask.TaskTypeCode != TaskType.NPSortStockOut &&
                            stockTask.TaskTypeCode != TaskType.HPSortStockOut &&
                            stockTask.TaskTypeCode != TaskType.HPBatchStockOut)
                         {
-                            StockTask last = (await _stockTaskRepository.GetListAsync(x => 
-                                 x.MaterialBoxBarcode == stockTask.MaterialBoxBarcode & 
-                                (x.TaskTypeCode == TaskType.NpFullStockOut || 
-                                 x.TaskTypeCode == TaskType.LossOut) & 
-                                 x.TaskStatus == TaskStatus.Complete)).
-                                 OrderByDescending(o => o.Id).FirstOrDefault();
-                            if (last != null)
+                            if (!CellManager.UsesRackStorageOrder(cellModel))
                             {
-                                endCell = await _cellManager.GetByIdAsync(last.StartCellId);
+                                var last = (await _stockTaskRepository.GetListAsync(task =>
+                                    task.MaterialBoxBarcode == stockTask.MaterialBoxBarcode &&
+                                    (task.TaskTypeCode == TaskType.NpFullStockOut || task.TaskTypeCode == TaskType.LossOut) &&
+                                    task.TaskStatus == TaskStatus.Complete))
+                                    .OrderByDescending(task => task.Id).FirstOrDefault();
+                                if (last != null)
+                                    endCell = await _cellManager.GetByIdAsync(last.StartCellId);
                             }
 
                             if (endCell == null || endCell.CellType != CellType.Cell ||
@@ -531,7 +531,7 @@ namespace WarehouseManagement.StockTasks
                                 !string.Equals(endCell.CellModel, cellModel, StringComparison.Ordinal))
                             {
                                 // 原库位不可用或规格不符时，按物料类型重新分配入库库位。
-                                endCell = await _cellManager.GetEmptyCell(1, cellModel);
+                                endCell = await _cellManager.GetEmptyCell(1, cellModel, forStorage: true);
                             }
                         }
                         else

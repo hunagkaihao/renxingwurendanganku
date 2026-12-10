@@ -463,7 +463,7 @@ namespace WarehouseManagement.StockTasks
             if (string.IsNullOrWhiteSpace(reservationModel))
                 throw new UserFriendlyException("物料未设置物料类型，无法分配库位");
             startCell ??= await _cellManager.GetEmptyStation(1, reservationModel);
-            targetCell ??= await _cellManager.GetEmptyCell(1, reservationModel);
+            targetCell ??= await _cellManager.GetEmptyCell(1, reservationModel, forStorage: true);
             if (startCell == null) throw new UserFriendlyException("没有匹配物料类型的空闲柜门");
             if (targetCell == null) throw new UserFriendlyException("没有匹配物料类型的空闲货架库位");
             startCell.EnsureCanStockIn();
