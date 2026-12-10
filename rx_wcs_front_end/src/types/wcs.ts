@@ -3,6 +3,8 @@ export type WcsState = 'Running' | 'Pause' | 'Unknown';
 export interface OrderInfo {
   orderCode: string; orderType: string; orderState: string; plateCode: string;
   startNode: string; endNode: string; execStep: string; taskId: number;
+  startNodeDisplay?: string | null;
+  endNodeDisplay?: string | null;
   jobs?: OrderJob[];
 }
 export interface OrderJob { id: number; pathStep: number; nodeName: string; cmdName: string; state: string; execInfo: string; }

@@ -11,6 +11,10 @@ public class OrderInfoDto
     public string plateCode { get; set; }
     public string startNode { get; set; }
     public string endNode { get; set; }
+    /// <summary>供界面展示的起点物理库位码，格式为列-面-节-层-位。</summary>
+    public string startNodeDisplay { get; set; }
+    /// <summary>供界面展示的终点物理库位码，格式为列-面-节-层-位。</summary>
+    public string endNodeDisplay { get; set; }
     public int priority { get; set; }
     public bool openDoorImme { get; set; }
     public string createTime { get; set; }

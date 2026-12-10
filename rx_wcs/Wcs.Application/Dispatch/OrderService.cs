@@ -659,6 +659,7 @@ public class OrderService : WcsAppService, IOrderService
             if (orders == null || orders.Count == 0)
                 return new List<OrderInfoDto>();
 
+            await _backupManager.PopulateOrderLocationDisplayAsync(orders).ConfigureAwait(false);
             List<OrderInfoDto> ret = new List<OrderInfoDto>();
             foreach (var o in orders)
             {
@@ -670,6 +671,8 @@ public class OrderService : WcsAppService, IOrderService
                     plateCode = o.plateCode,
                     startNode = o.startNode,
                     endNode = o.endNode,
+                    startNodeDisplay = o.startNodeDisplay,
+                    endNodeDisplay = o.endNodeDisplay,
                     priority = o.priority,
                     openDoorImme = o.openDoorImme,
                     createTime = o.createTime ?? DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
@@ -726,6 +729,7 @@ public class OrderService : WcsAppService, IOrderService
             if (orders == null || orders.Count == 0)
                 return new List<OrderInfoDto>();
 
+            await _backupManager.PopulateOrderLocationDisplayAsync(orders).ConfigureAwait(false);
             List<OrderInfoDto> ret = new List<OrderInfoDto>();
             foreach (var o in orders)
             {
@@ -737,6 +741,8 @@ public class OrderService : WcsAppService, IOrderService
                     plateCode = o.plateCode,
                     startNode = o.startNode,
                     endNode = o.endNode,
+                    startNodeDisplay = o.startNodeDisplay,
+                    endNodeDisplay = o.endNodeDisplay,
                     priority = o.priority,
                     openDoorImme = o.openDoorImme,
                     createTime = o.createTime ?? DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
@@ -794,6 +800,7 @@ public class OrderService : WcsAppService, IOrderService
             if (order == null)
                 return null;
 
+            await _backupManager.PopulateOrderLocationDisplayAsync(new[] { order }).ConfigureAwait(false);
             OrderInfoDto orderInfo = new OrderInfoDto()
             {
                 orderCode = order.orderCode,
@@ -802,6 +809,8 @@ public class OrderService : WcsAppService, IOrderService
                 plateCode = order.plateCode,
                 startNode = order.startNode,
                 endNode = order.endNode,
+                startNodeDisplay = order.startNodeDisplay,
+                endNodeDisplay = order.endNodeDisplay,
                 priority = order.priority,
                 openDoorImme = order.openDoorImme,
                 createTime = order.createTime ?? DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),

@@ -2,7 +2,9 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Collections.Generic;
+using Wcs.Cells;
 using Wcs.LogTool;
+using Wcs.Mjj;
 using Wcs.RedisTool;
 using Wcs.ConfigTool;
 using Newtonsoft.Json;
@@ -30,6 +32,8 @@ public class BackupManager : ISingletonDependency
     private readonly IRepository<DispatchJob, int> _jobRepository;
     private readonly IRepository<DispatchJobCmd, int> _cmdRepository;
     private readonly HubMsgQHelper _hubHelper;
+    private readonly ICellRepository _cellRepository;
+    private readonly MjjManager _rackLayout;
 
     public BackupManager(
         ILogger<BackupManager> logger,
@@ -40,7 +44,9 @@ public class BackupManager : ISingletonDependency
         IRepository<DispatchNode, int> nodeRepository,
         IRepository<DispatchJob, int> jobRepository,
         IRepository<DispatchJobCmd, int> cmdRepository,
-        HubMsgQHelper hubHelper)
+        HubMsgQHelper hubHelper,
+        ICellRepository cellRepository,
+        MjjManager rackLayout)
     {
         _logger = logger;
         _options = options;
@@ -52,6 +58,48 @@ public class BackupManager : ISingletonDependency
         _jobRepository = jobRepository;
         _cmdRepository = cmdRepository;
         _hubHelper = hubHelper;
+        _cellRepository = cellRepository;
+        _rackLayout = rackLayout;
+    }
+
+    /// <summary>为订单查询和实时推送补充物理库位码。库位资料缺失时由客户端显示原编码。</summary>
+    public async Task PopulateOrderLocationDisplayAsync(IReadOnlyList<OrderInRedis> orders)
+    {
+        var codes = orders.SelectMany(order => new[] { order.startNode, order.endNode })
+            .Where(code => !string.IsNullOrEmpty(code) && code.Split('-').Length == 3)
+            .Distinct(StringComparer.Ordinal).ToArray();
+        if (codes.Length == 0)
+            return;
+
+        try
+        {
+            var cells = await _cellRepository.GetListAsync(cell => codes.Contains(cell.CellCode)).ConfigureAwait(false);
+            var locations = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var group in cells.GroupBy(cell => cell.CellCode, StringComparer.Ordinal))
+            {
+                if (group.Count() != 1)
+                    continue;
+                var cell = group.Single();
+                int column = _rackLayout.GetMjjColFromWmsCellRow(cell.Row);
+                int face = _rackLayout.GetMjjZYNoFromCellRow(cell.Row);
+                if (column is < 1 or > byte.MaxValue || face is not (1 or 2) ||
+                    !_rackLayout.IsMjjPosCanReach((byte)column, (byte)face, out _) ||
+                    cell.SectNoForPlc < 1 || cell.LayerForPlc < 1 || cell.ColNoInSectForPlc < 1)
+                    continue;
+
+                locations.Add(group.Key, FormattableString.Invariant(
+                    $"{column}-{face}-{cell.SectNoForPlc}-{cell.LayerForPlc}-{cell.ColNoInSectForPlc}"));
+            }
+            foreach (var order in orders)
+            {
+                order.startNodeDisplay = order.startNode != null && locations.TryGetValue(order.startNode, out var start) ? start : null;
+                order.endNodeDisplay = order.endNode != null && locations.TryGetValue(order.endNode, out var end) ? end : null;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "订单物理库位换算失败，将使用原库位编码");
+        }
     }
 
     /// <summary>
@@ -63,6 +111,7 @@ public class BackupManager : ISingletonDependency
         try
         {
             List<OrderInRedis> orders = await GetUnFinishedOrdersInRedisAsync().ConfigureAwait(false);
+            await PopulateOrderLocationDisplayAsync(orders).ConfigureAwait(false);
             _hubHelper.SendMessage(_options.Value.HubCliMethod_UpdateUndoneOrders, orders);
         }
         catch (Exception ex)

@@ -14,6 +14,10 @@ public class OrderInRedis
     public string plateSpecs { get; set; }
     public string startNode { get; set; }
     public string endNode { get; set; }
+    /// <summary>查询和推送时换算的起点物理库位码。设备节点或未匹配的库位为空。</summary>
+    public string startNodeDisplay { get; set; }
+    /// <summary>查询和推送时换算的终点物理库位码。设备节点或未匹配的库位为空。</summary>
+    public string endNodeDisplay { get; set; }
     public int cachePos { get; set; }
     public int priority { get; set; }
     public bool openDoorImme { get; set; }
