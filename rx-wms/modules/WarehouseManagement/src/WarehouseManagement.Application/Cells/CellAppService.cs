@@ -59,7 +59,8 @@ namespace WarehouseManagement.Cells
         [Authorize(WarehouseManagementPermissions.CellManagement.Create)]
         public async Task<CellDto> CreateAsync(CreateCellDto input)
         {
-            var cell = await _cellManagement.CreateAsync(input.CellCode, input.CellType, input.CellName, input.WarehouseId, input.CellModel);
+            var cell = await _cellManagement.CreateAsync(input.CellCode, input.CellType, input.CellName, input.WarehouseId,
+                input.CellModel);
             return  base.ObjectMapper.Map<Cell, CellDto>(cell);
         }
 
@@ -215,7 +216,7 @@ namespace WarehouseManagement.Cells
         [Authorize(WarehouseManagementPermissions.CellManagement.Update)]
     public virtual async Task<CellDto> UpdateAsync(UpdateCellDto input)
     {
-    var cell= await _cellManagement.UpdateAsync(input.Id, input.CellName, input.CellCode, input.CellType, input.CellModel);
+        var cell = await _cellManagement.UpdateAsync(input.Id, input.CellName, input.CellCode, input.CellType, input.CellModel);
         return base.ObjectMapper.Map<Cell, CellDto>(cell);
     }
 

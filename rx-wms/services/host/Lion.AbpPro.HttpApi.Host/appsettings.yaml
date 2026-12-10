@@ -32,7 +32,7 @@ App:
 
 # 数据库连接字符串。
 ConnectionStrings:
-  Default: 'Data Source=127.0.0.1;port=3306;Database=renxingwurenku;uid=root;pwd=root;charset=utf8mb4;Allow User Variables=true;AllowLoadLocalInfile=true;SslMode=None;AllowPublicKeyRetrieval=true'
+  Default: 'Data Source=127.0.0.1;port=3306;Database=rxwms;uid=root;pwd=root;charset=utf8mb4;Allow User Variables=true;AllowLoadLocalInfile=true;SslMode=None;AllowPublicKeyRetrieval=true'
 
 # Redis 缓存及数据保护密钥配置。
 Redis:
@@ -79,8 +79,8 @@ WCS:
   Server: http://127.0.0.1:5200
   Enable: 'true'
   WCSSimulation: 'false'
-  # 按现场 WCS 库位资料填写三段 WMS 库位码和五段物理码的对应关系。
-  # 五段顺序为列-面-层-节-位。未配置对应关系的库位沿用三段编码。
+  # WCS 原三段库位码到 WMS 五段 CellCode 的对应关系，供盘点和自动选位换算。
+  # 五段顺序为列-面-层-节-位。旧库位可按确认过的映射逐步更新。
   PhysicalStockCellCodes: {}
 
 # 一体机留样页面配置。

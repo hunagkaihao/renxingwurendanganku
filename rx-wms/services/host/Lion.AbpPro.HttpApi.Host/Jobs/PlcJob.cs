@@ -267,7 +267,7 @@ namespace Lion.AbpPro.Jobs
                                         var stock = stocks.Find(f =>
                                             f.TaskTypeCode == TaskType.HpAnnualCheckDown &&
                                             f.PlanId == check[0].Id &&
-                                            string.Equals(f.EndCellCode, actualResult.CellCode, StringComparison.Ordinal));
+                                            string.Equals(_wcsApiManager.GetWcsCheckCellCode(f.EndCellCode), actualResult.CellCode, StringComparison.Ordinal));
                                         if (stock == null)
                                         {
                                             // 查询接口会重复返回本批次已经完成的库位或历史任务记录。

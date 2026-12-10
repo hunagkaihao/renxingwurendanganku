@@ -9,6 +9,7 @@ namespace WarehouseManagement.Cells.Dto
     {
         [Required]
         public int Id { get; set; }
+        /// <summary>货架可按已确认的映射升级为列-面-层-节-位的五段码，库位名称随编码更新。</summary>
         public string CellCode { get; set; }
         public string CellType { get; set; }
         public string CellName { get; set; }

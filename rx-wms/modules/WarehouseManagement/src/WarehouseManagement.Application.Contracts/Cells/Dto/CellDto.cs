@@ -7,6 +7,7 @@ namespace WarehouseManagement.Cells.Dto
 {
     public class CellDto : AuditedEntityDto<int>
     {
+        /// <summary>货架物理库位码为列-面-层-节-位，兼容原三段库位码。</summary>
         public string CellCode { get; set; }
         public string CellName { get; set; }
         public string CellType { get; set; }

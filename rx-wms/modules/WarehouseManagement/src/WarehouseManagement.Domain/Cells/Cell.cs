@@ -1,6 +1,7 @@
 ﻿using Serilog;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -72,6 +73,14 @@ namespace WarehouseManagement.Cells
 
             if (CellType == CellType.Cell || CellType == CellType.CTUCell || CellType == CellType.WallCell)
             {
+                if (CellType == CellType.Cell && TryNormalizePhysicalCellCode(cellCode, out var physicalCode))
+                {
+                    // 保留原排、列、层坐标，供盘点和旧 WCS 库位码使用。
+                    CellCode = physicalCode;
+                    CellName = physicalCode;
+                    return;
+                }
+
                 var cellXYZ =cellCode.Split('-');
                 if (cellXYZ.Length == 3)
                 {
@@ -164,7 +173,44 @@ namespace WarehouseManagement.Cells
         public int? AreaId { get; set; }
         public int? LogicId { get; set; }
         public string CellName { get; set; }
+        /// <summary>货架物理库位码为列-面-层-节-位，兼容原三段库位码和柜门码。</summary>
         public string CellCode { get; set; }
+
+        /// <summary>将合法的五段物理码统一为无前导零的地址，便于精确查询。</summary>
+        internal static bool TryNormalizePhysicalCellCode(string code, out string normalized)
+        {
+            normalized = null;
+            if (!TryParsePhysicalCellCode(code, out var coordinates))
+                return false;
+
+            normalized = FormattableString.Invariant($"{coordinates[0]}-{coordinates[1]}-{coordinates[2]}-{coordinates[3]}-{coordinates[4]}");
+            return true;
+        }
+
+        /// <summary>读取五段物理坐标；列在 1～255，面为 1 或 2，其余段为正的 UInt16。</summary>
+        internal static bool TryParsePhysicalCellCode(string code, out ushort[] coordinates)
+        {
+            coordinates = null;
+            if (string.IsNullOrEmpty(code) || code.Length > 50)
+                return false;
+
+            var segments = code.Split('-');
+            if (segments.Length != 5)
+                return false;
+
+            var parts = new ushort[5];
+            for (int i = 0; i < parts.Length; i++)
+            {
+                if (!ushort.TryParse(segments[i], NumberStyles.None, CultureInfo.InvariantCulture, out parts[i]) || parts[i] == 0)
+                    return false;
+            }
+
+            if (parts[0] > byte.MaxValue || parts[1] is not (1 or 2))
+                return false;
+
+            coordinates = parts;
+            return true;
+        }
         public CellType CellType { get; set; }
         public string DeviceCode { get; set; }
         public int Cell_z { get; set; }

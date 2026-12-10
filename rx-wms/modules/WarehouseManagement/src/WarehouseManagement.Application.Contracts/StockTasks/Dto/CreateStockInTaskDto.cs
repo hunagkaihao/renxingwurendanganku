@@ -47,7 +47,7 @@ namespace WarehouseManagement.StockTasks.Dto
         public int EndCellId { get; set; }
 
         /// <summary>
-        /// WMS 库位编码或已映射的 WCS 物理库位码（列-面-层-节-位）；与主键均未指定时自动分配，同时指定时必须对应同一库位。
+        /// WMS 库位编码或已登记、映射的物理库位码（列-面-层-节-位）。未指定时可按主键选位，两者均省略时自动分配。
         /// </summary>
         public string EndCellCode { get; set; }
     }

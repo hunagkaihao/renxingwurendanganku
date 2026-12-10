@@ -51,11 +51,14 @@ namespace WarehouseManagement.Cells
         /// <param name="description"></param>
         public async Task<Cell> CreateAsync(string cellCode, string cellType, string cellName, int warehouseId = 1, string cellModel = null)
         {
-            if (await IsExistCode(cellCode))
+            string legacyCode = GetLegacyCodeForNewCell(cellCode, cellType);
+            if (await FindStockCellByCodeAsync(cellCode) != null)
             {
                 throw new UserFriendlyException(message: "库位编码已存在");
             }
-            var entity = new Cell(cellCode, cellType, cellName, warehouseId);
+            var entity = new Cell(legacyCode ?? cellCode, cellType, cellName, warehouseId);
+            if (legacyCode != null)
+                entity.Update(cellCode, cellType, cellName, warehouseId);
             if (!string.IsNullOrWhiteSpace(cellModel))
             {
                 entity.CellModel = cellModel;
@@ -69,12 +72,19 @@ namespace WarehouseManagement.Cells
         public async Task<Cell> CustomCreateAsync(string cellCode, string cellType, string cellName, string cellGroup
             , int cell_x, int cell_y, int cell_z, string cellStorageType, string deviceCode, string customCode, string cellModel, int warehouseId = 0)
         {
-            if (await IsExistCode(cellCode))
+            string legacyCode = GetLegacyCodeForNewCell(cellCode, cellType);
+            if (await FindStockCellByCodeAsync(cellCode) != null)
             {
                 throw new UserFriendlyException(message: "库位编码已存在");
             }
         var entity = new Cell(cellCode, cellType, cellName, cellGroup, cell_x,
             cell_y, cell_z, cellStorageType, deviceCode, customCode, cellModel, warehouseId);
+            if (legacyCode != null)
+            {
+                entity.Update(legacyCode, cellType, cellName, warehouseId);
+                entity.Update(cellCode, cellType, cellName, warehouseId);
+                entity.CellGroup = cellGroup;
+            }
             return await _cellRepository.InsertAsync(entity);
         }
 
@@ -85,11 +95,23 @@ namespace WarehouseManagement.Cells
                 throw new UserFriendlyException(message: "物品不存在");
             await _cellRepository.DeleteAsync(entity);
         }
+        /// <summary>更新库位资料。升级到五段码时，保留同一库位的原坐标和记录 ID。</summary>
         public async Task<Cell> UpdateAsync(int id, string cellName, string cellCode, string cellType, string cellModel = null)
         {
             var entity = await _cellRepository.FindByIdAsync(id);
             if (entity == null)
                 throw new UserFriendlyException(message: "物品不存在");
+            if (cellType == nameof(CellType.Cell) && Cell.TryNormalizePhysicalCellCode(cellCode, out var physicalCode) &&
+                entity.CellCode != physicalCode)
+            {
+                var legacyCode = GetLegacyCodeForNewCell(physicalCode, cellType);
+                if (entity.CellType != CellType.Cell || _wcsApiManager.GetWcsCheckCellCode(entity.CellCode) != legacyCode)
+                    throw new UserFriendlyException("五段库位码必须映射到当前库位");
+
+                var existing = await FindStockCellByCodeAsync(physicalCode);
+                if (existing != null && existing.Id != entity.Id)
+                    throw new UserFriendlyException("库位编码已存在");
+            }
             entity.Update(cellCode, cellType, cellName, entity.WarehouseId);
             if (!string.IsNullOrWhiteSpace(cellModel))
             {
@@ -106,7 +128,7 @@ namespace WarehouseManagement.Cells
         public async Task<Cell> GetByCodeAsync(string cellCode,bool checkEnable=false)
         {
             
-            var cellEntity= await _cellRepository.FindByCodeAsync(cellCode);
+            var cellEntity = await FindStockCellByCodeAsync(cellCode);
             if (checkEnable)
             {
                 if (cellEntity == null)
@@ -119,6 +141,36 @@ namespace WarehouseManagement.Cells
                 }
             }
             return cellEntity;
+        }
+
+        /// <summary>按实际库位码查找，兼容五段地址与 WCS 三段地址之间的映射。</summary>
+        public async Task<Cell> FindStockCellByCodeAsync(string code)
+        {
+            if (Cell.TryNormalizePhysicalCellCode(code, out var physicalCode))
+            {
+                var cell = await _cellRepository.FindByCodeAsync(physicalCode);
+                if (cell != null)
+                    return cell;
+
+                var legacyCode = _wcsApiManager.ResolveWmsStockCellCode(physicalCode);
+                return legacyCode == physicalCode ? null : await _cellRepository.FindByCodeAsync(legacyCode);
+            }
+
+            var original = await _cellRepository.FindByCodeAsync(code);
+            if (original != null || string.IsNullOrEmpty(code))
+                return original;
+
+            var mappedCode = _wcsApiManager.ResolveWcsStockCell(code).Code;
+            return mappedCode == code ? null : await _cellRepository.FindByCodeAsync(mappedCode);
+        }
+
+        /// <summary>验证新五段码是否具有供 WCS 自动选位和盘点使用的原三段库位码。</summary>
+        private string GetLegacyCodeForNewCell(string code, string cellType)
+        {
+            if (cellType != nameof(CellType.Cell) || !Cell.TryNormalizePhysicalCellCode(code, out var physicalCode))
+                return null;
+
+            return _wcsApiManager.GetWcsCheckCellCode(physicalCode);
         }
 
         public async Task<Cell> GetByIdAsync(int cellId, bool checkEnable = false)
@@ -386,7 +438,11 @@ namespace WarehouseManagement.Cells
         /// <exception cref="UserFriendlyException"></exception>
         public async Task<List<Cell>> GetCellsByAreaCode(string areaCode)
         {
-            // 区域码与库位编码统一为 x-y-z（排-列-层），不补位。
+            var parts = areaCode?.Split('-');
+            if (parts?.Length == 5)
+                return await GetCellsByPhysicalAreaAsync(parts);
+
+            // 兼容历史盘点计划的排-列-层区域码。
             List<Cell> iLists = null;
             if (areaCode == "0-0-0")
             {
@@ -472,6 +528,28 @@ namespace WarehouseManagement.Cells
 
         }
 
+        /// <summary>按列、面、层、节、位查找盘点库位；每个维度的 0 代表不限。</summary>
+        private async Task<List<Cell>> GetCellsByPhysicalAreaAsync(string[] parts)
+        {
+            var area = new ushort[5];
+            for (int i = 0; i < area.Length; i++)
+            {
+                if (!ushort.TryParse(parts[i], System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out area[i]))
+                    throw new UserFriendlyException("盘点区域格式为列-面-层-节-位，0 表示全部");
+            }
+            if (area[0] > byte.MaxValue || area[1] > 2)
+                throw new UserFriendlyException("盘点区域列号应为 0～255，面号应为 0～2");
+
+            var cells = await _cellRepository.GetListAsync(cell => cell.CellType == CellType.Cell);
+            if (area.All(value => value == 0))
+                return cells;
+
+            return cells.Where(cell =>
+                Cell.TryParsePhysicalCellCode(_wcsApiManager.ResolveWcsStockCell(cell.CellCode).Code, out var coordinates) &&
+                !area.Where((value, index) => value != 0 && value != coordinates[index]).Any()).ToList();
+        }
+
         public async Task<Cell> GetByNameAsync(string cellName, bool checkEnable = false)
         {
 
@@ -550,7 +628,7 @@ namespace WarehouseManagement.Cells
             if (forStorage && UsesRackStorageOrder(cellModel))
             {
                 var candidates = cellList.Where(cell => string.IsNullOrWhiteSpace(cell.MaterialCode))
-                    .ToDictionary(cell => cell.CellCode, StringComparer.Ordinal);
+                    .ToDictionary(cell => _wcsApiManager.GetWcsCheckCellCode(cell.CellCode), StringComparer.Ordinal);
                 if (candidates.Count == 0)
                     return null;
 

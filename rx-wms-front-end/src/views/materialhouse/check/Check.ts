@@ -533,60 +533,25 @@ export const blindBoxFormSchema: FormSchema[] = [
   },
 ];
 
-/** 盘点区域按排、列、层填写，0 表示该坐标方向全部库位。 */
-export const createCheckBatFormSchema: FormSchema[] =[
-  {
-    field: 'cell_x',
-    component: 'InputNumber',
-    label: t('排号'),
-    labelWidth: 85,
-    required: true,
-    defaultValue: 0,
-    colProps: {
-      span: 12,
-    },
-    componentProps: {
-      min: 0,
-      max: 2147483647,
-      precision: 0,
-      placeholder: t('0 表示全部排'),
-    },
-  },
-  {
-    field: 'cell_y',
-    component: 'InputNumber',
-    label: t('列号'),
-    labelWidth: 85,
-    required: true,
-    defaultValue: 0,
-    colProps: {
-      span: 12,
-    },
-    componentProps: {
-      min: 0,
-      max: 2147483647,
-      precision: 0,
-      placeholder: t('0 表示全部列'),
-    },
-  },
-  {
-    field: 'cell_z',
-    component: 'InputNumber',
-    label: t('层号'),
-    labelWidth: 85,
-    required: true,
-    defaultValue: 0,
-    colProps: {
-      span: 12,
-    },
-    componentProps: {
-      min: 0,
-      max: 2147483647,
-      precision: 0,
-      placeholder: t('0 表示全部层'),
-    },
-  }
-]
+/** 盘点区域按列、面、层、节、位填写，0 表示该坐标方向的全部库位。 */
+const checkCoordinates = [
+  { field: 'column', label: '列号', max: 255 },
+  { field: 'face', label: '面号', max: 2 },
+  { field: 'layer', label: '层号', max: 65535 },
+  { field: 'section', label: '节号', max: 65535 },
+  { field: 'position', label: '位号', max: 65535 },
+];
+
+export const createCheckBatFormSchema = checkCoordinates.map<FormSchema>(({ field, label, max }) => ({
+  field,
+  component: 'InputNumber',
+  label: t(label),
+  labelWidth: 85,
+  required: true,
+  defaultValue: 0,
+  colProps: { span: 12 },
+  componentProps: { min: 0, max, precision: 0, placeholder: t('0 表示全部') },
+}));
 /**
  * 创建书籍
  * @param param0
@@ -793,12 +758,11 @@ export async function createCheckBatAsync({
   changeOkLoading(true);
   try {
     await validate();
-    // 与后端 x-y-z（排-列-层）保持一致，不能把空值自动转换成通配的 0。
-    const coordinates = [request.cell_x, request.cell_y, request.cell_z];
-    if (coordinates.some((value) =>
-      typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 2147483647
+    const coordinates = checkCoordinates.map(({ field }) => request[field]);
+    if (coordinates.some((value, index) =>
+      typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > checkCoordinates[index].max
     )) {
-      throw new Error(t('排号、列号、层号必须填写 0 或正整数，0 表示全部'));
+      throw new Error(t('列、面、层、节、位必须填写有效整数，0 表示全部'));
     }
     const param = new CreateCheckDto();
     param.areaCode = coordinates.join('-');

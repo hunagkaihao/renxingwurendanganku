@@ -395,7 +395,7 @@ namespace WarehouseManagement.StockTasks
 
             if (!string.IsNullOrWhiteSpace(input.EndCellCode))
             {
-                var cellByCode = await _cellRepository.FindByCodeAsync(_wcsApiManager.ResolveWmsStockCellCode(input.EndCellCode.Trim()));
+                var cellByCode = await _cellManager.FindStockCellByCodeAsync(input.EndCellCode.Trim());
                 if (cellByCode == null)
                 {
                     throw new UserFriendlyException("目标库位不存在");
@@ -622,7 +622,7 @@ namespace WarehouseManagement.StockTasks
             Cell cell = null;
             if (!string.IsNullOrWhiteSpace(cellCode))
             {
-                cell = await _cellRepository.FindByCodeAsync(_wcsApiManager.ResolveWmsStockCellCode(cellCode.Trim()));
+                cell = await _cellManager.FindStockCellByCodeAsync(cellCode.Trim());
                 if (cell == null)
                 {
                     // 同时传入物料条码时，以物料当前绑定的实际库位为准继续出库。

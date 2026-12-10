@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Net.Http;
 using System.Reflection.Emit;
@@ -12,6 +11,7 @@ using Lion.AbpPro.Extension.Customs.Http;
 using Microsoft.Extensions.Options;
 using Serilog;
 using Volo.Abp;
+using WarehouseManagement.Cells;
 using WarehouseManagement.WcsTasks.Dto;
 using WcsCheckCell = WarehouseManagement.WcsTasks.Dto.Cells;
 
@@ -54,38 +54,36 @@ namespace WarehouseManagement.WcsTasks
                 ? wmsCode : code;
         }
 
-        /// <summary>为货架库位取得 WCS 接收的地址及产品号。历史三段地址的产品号由 WCS 推导。</summary>
-        public (string Code, int? ProductType) ResolveWcsStockCell(string wmsCode)
+        /// <summary>WCS 出入库接受五段码，历史库位可通过配置映射到物理地址。</summary>
+        public (string Code, int? ProductType) ResolveWcsStockCell(string code)
         {
-            if (_physicalStockCells.TryGetValue(wmsCode, out var physical) || TryParsePhysicalStockCell(wmsCode, out physical))
+            if (TryParsePhysicalStockCell(code, out var physical) || _physicalStockCells.TryGetValue(code, out physical))
                 return (physical.Code, physical.ProductType);
 
-            return (wmsCode, null);
+            return (code, null);
+        }
+
+        /// <summary>把五段码转换为 WCS 盘点和自动选位仍使用的三段码。</summary>
+        public string GetWcsCheckCellCode(string code)
+        {
+            if (!TryParsePhysicalStockCell(code, out var physical))
+                return code;
+
+            if (!_wmsStockCellCodes.TryGetValue(physical.Code, out var legacyCode))
+                throw new UserFriendlyException($"物理库位 {physical.Code} 缺少 WCS 三段库位映射");
+
+            return legacyCode;
         }
 
         /// <summary>校验并规范化五段物理码，产品号按 WCS 的物理列和面分区规则计算。</summary>
         private static bool TryParsePhysicalStockCell(string code, out (string Code, int ProductType) physical)
         {
             physical = default;
-            if (string.IsNullOrEmpty(code) || code.Length > 50)
+            if (!Cell.TryParsePhysicalCellCode(code, out var parts))
                 return false;
-
-            var segments = code.Split('-');
-            if (segments.Length != 5)
-                return false;
-
-            var parts = new ushort[5];
-            for (int i = 0; i < parts.Length; i++)
-            {
-                if (!ushort.TryParse(segments[i], NumberStyles.None, CultureInfo.InvariantCulture, out parts[i]) || parts[i] == 0)
-                    return false;
-            }
 
             var column = parts[0];
             var face = parts[1];
-            if (column > byte.MaxValue || face is not (1 or 2))
-                return false;
-
             int productType = column <= 2 ? 1 : column < 13 || (column == 13 && face == 1) ? 2 : 3;
             physical = (FormattableString.Invariant($"{column}-{face}-{parts[2]}-{parts[3]}-{parts[4]}"), productType);
             return true;
@@ -185,14 +183,14 @@ namespace WarehouseManagement.WcsTasks
                 {
                     OrderCode = segment.OrderCode,
                     QueryCode = queryCode,
-                    StartCellCode = startCellCode,
-                    EndCellCode = endCellCode,
+                    StartCellCode = GetWcsCheckCellCode(startCellCode),
+                    EndCellCode = GetWcsCheckCellCode(endCellCode),
                     Priority = checkOrderCreate.Priority
                 };
 
                 Log.Information(
                     "向WCS下发盘点扫描段：QueryCode={QueryCode}, OrderCode={OrderCode}, Start={Start}, End={End}, Sequence={Sequence}",
-                    queryCode, segment.OrderCode, startCellCode, endCellCode, segment.Sequence);
+                    queryCode, segment.OrderCode, request.StartCellCode, request.EndCellCode, segment.Sequence);
 
                 lastResponse = await _httpClientFactory.PostAsync<WcsCheckOrderRequestDto, ResultWcsTaskDto>(
                     "TTWCS",

@@ -2,7 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
+using System.Net;
+using System.Net.Http;
 using System.Reflection;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Lion.AbpPro.ConfigurationOptions;
@@ -10,6 +13,7 @@ using Lion.AbpPro.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Moq;
+using Moq.Protected;
 using Shouldly;
 using Volo.Abp;
 using Volo.Abp.DependencyInjection;
@@ -64,6 +68,108 @@ public class StockInReservationRegression_Tests
 
         order.StartNode.ShouldBe("12022");
         order.EndNode.ShouldBe(fixture.Target.CellCode);
+    }
+
+    /// <summary>跳过 WCS 顺序中的占用点位，预留并下发第一个可用库位。</summary>
+    [Theory]
+    [InlineData("ML", "01-001-01", "01-002-01")]
+    [InlineData("LL", "48-001-01", "48-002-01")]
+    public async Task Reservation_uses_first_available_cell_in_wcs_rack_order(string model, string occupied, string available)
+    {
+        var fixture = new ReservationFixture(model, new[] { occupied, available });
+        fixture.Target.CellModel = model;
+        fixture.AddCell(3, occupied).CellModel = model;
+        fixture.AddCell(4, available).CellModel = model;
+        fixture.SetCellMaterial(3, "OTHER-BARCODE");
+
+        var reservation = await fixture.Service.CreateWCSIn(fixture.Request());
+        reservation.EndCellCode.ShouldBe(available);
+        var order = await fixture.Manager.PrepareWcsStockOrderAsync(reservation.Id);
+        order.EndNode.ShouldBe(available);
+    }
+
+    /// <summary>验证物理地址与产品号按 WCS 契约发出，库存仍关联 WMS 原库位。</summary>
+    [Theory]
+    [InlineData("01-02-05-03-02", "1-2-5-3-2", 1)]
+    [InlineData("13-01-05-03-02", "13-1-5-3-2", 2)]
+    [InlineData("13-02-05-03-02", "13-2-5-3-2", 3)]
+    [InlineData("25-01-05-03-02", "25-1-5-3-2", 3)]
+    public async Task Reservation_sends_physical_cell_and_product_type(string input, string expectedAddress, int productType)
+    {
+        var fixture = new ReservationFixture(physicalCellCodes: new() { ["1-2-1"] = expectedAddress });
+        var reservation = await fixture.Service.CreateWCSIn(fixture.Request(endCellCode: input));
+
+        (await fixture.Manager.WCSSetCell(reservation.Id)).ShouldBeTrue();
+
+        using var payload = JsonDocument.Parse(fixture.WcsOrderBody);
+        payload.RootElement.GetProperty("startNode").GetString().ShouldBe("12022");
+        payload.RootElement.GetProperty("endNode").GetString().ShouldBe(expectedAddress);
+        payload.RootElement.GetProperty("productType").GetInt32().ShouldBe(productType);
+        payload.RootElement.GetProperty("taskType").GetString().ShouldBe("StockIn");
+        fixture.Tasks.Single().EndCellCode.ShouldBe("1-2-1");
+    }
+
+    /// <summary>取样按物理地址匹配实际库存，并用同一地址和产品号下发。</summary>
+    [Fact]
+    public async Task Stock_out_resolves_physical_cell_and_sends_product_type()
+    {
+        var fixture = new ReservationFixture(physicalCellCodes: new() { ["1-2-1"] = "13-2-5-3-2" });
+        await fixture.Cells.UpdateAsync(fixture.Target.Id, fixture.Target.CellName, "13-02-05-03-02", nameof(CellType.Cell));
+        fixture.Target.CellCode.ShouldBe("13-2-5-3-2");
+        fixture.Target.CellName.ShouldBe("13-2-5-3-2");
+        (await fixture.Cells.FindStockCellByCodeAsync("1-2-1")).Id.ShouldBe(fixture.Target.Id);
+
+        var box = fixture.AddBox();
+        box.CellId = fixture.Target.Id;
+        fixture.Target.MaterialCode = box.MaterialBoxBarcode;
+        fixture.Target.SetCellStatus(nameof(CellStatus.Have));
+
+        await fixture.Service.ClientOutCell(new ClientOutCellInput { CellCode = "13-02-05-03-02" });
+
+        using var payload = JsonDocument.Parse(fixture.WcsOrderBody);
+        payload.RootElement.GetProperty("startNode").GetString().ShouldBe("13-2-5-3-2");
+        payload.RootElement.GetProperty("endNode").GetString().ShouldBe("12022");
+        payload.RootElement.GetProperty("productType").GetInt32().ShouldBe(3);
+        fixture.Tasks.Single().StartCellCode.ShouldBe("13-2-5-3-2");
+    }
+
+    /// <summary>由库位表保存的层和节按原顺序用于入库，编辑其他字段时保留物理地址。</summary>
+    [Fact]
+    public async Task Reservation_uses_persisted_physical_cell_in_layer_section_order()
+    {
+        var fixture = new ReservationFixture(physicalCellCodes: new() { ["1-2-1"] = "25-1-5-2-7" });
+        await fixture.Cells.UpdateAsync(fixture.Target.Id, fixture.Target.CellName, "25-1-5-2-7", nameof(CellType.Cell));
+        await fixture.Cells.UpdateAsync(fixture.Target.Id, "更新后的库位名称", fixture.Target.CellCode, nameof(CellType.Cell));
+
+        var reservation = await fixture.Service.CreateWCSIn(fixture.Request(endCellCode: "25-01-05-02-07"));
+        var order = await fixture.Manager.PrepareWcsStockOrderAsync(reservation.Id);
+
+        fixture.Target.CellCode.ShouldBe("25-1-5-2-7");
+        fixture.Target.CellName.ShouldBe("25-1-5-2-7");
+        reservation.EndCellCode.ShouldBe("25-1-5-2-7");
+        order.EndNode.ShouldBe("25-1-5-2-7");
+        order.ProductType.ShouldBe(3);
+    }
+
+    /// <summary>五段盘点范围按层和节分别筛选，WCS 盘点报文仍使用对应的三段库位码。</summary>
+    [Fact]
+    public async Task Physical_count_area_keeps_layer_and_section_distinct()
+    {
+        var fixture = new ReservationFixture(physicalCellCodes: new()
+            { ["1-2-1"] = "25-1-5-2-7", ["1-3-1"] = "25-1-2-5-7" });
+        fixture.AddCell(3, "1-3-1");
+        await fixture.Cells.UpdateAsync(fixture.Target.Id, fixture.Target.CellName, "25-1-5-2-7", nameof(CellType.Cell));
+        var cells = await fixture.Cells.GetCellsByAreaCode("25-1-5-2-0");
+        cells.Single().CellCode.ShouldBe("25-1-5-2-7");
+
+        var result = await fixture.Wcs.CheckOrderCreate(new CheckOrderCreateDto
+        {
+            QueryCode = "COUNT-1", Orders = new() { new OrderDto { OrderCode = "COUNT-1-1", CellCode = cells[0].CellCode } }
+        });
+        result.Success.ShouldBeTrue();
+        using var payload = JsonDocument.Parse(fixture.WcsOrderBody);
+        payload.RootElement.GetProperty("StartCellCode").GetString().ShouldBe("1-2-1");
+        payload.RootElement.GetProperty("EndCellCode").GetString().ShouldBe("1-2-1");
     }
 
     /// <summary>编码不存在、ID 与编码不一致时不得创建物料或任务。</summary>
@@ -285,16 +391,23 @@ public class StockInReservationRegression_Tests
         public StockTaskAppService Service { get; }
         /// <summary>实际执行下发及回调业务的领域服务。</summary>
         public StockTaskManager Manager { get; }
+        /// <summary>执行库位资料更新和地址解析的领域服务。</summary>
+        public CellManager Cells { get; }
+        /// <summary>使用模拟 HTTP 验证真实 WCS 请求体。</summary>
+        public WcsApiManager Wcs { get; }
         /// <summary>指定入库货架。</summary>
         public Cell Target { get; }
         /// <summary>供自动分配使用的柜门。</summary>
         public Cell Station { get; }
+        /// <summary>测试 WCS 接收的最新建单 JSON。</summary>
+        public string WcsOrderBody { get; private set; }
 
         /// <summary>配置内存仓储、对象映射和事务边界，业务方法不做替换。</summary>
-        public ReservationFixture()
+        public ReservationFixture(string model = "Inch3", string[] rackOrder = null, Dictionary<string, string> physicalCellCodes = null)
         {
             Target = AddCell(2, "1-2-1");
             Station = AddCell(1, "12022", CellType.Station);
+            Station.CellModel = model;
             var cellRepository = new Mock<ICellRepository>();
             cellRepository.Setup(repository => repository.FindByIdAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                 .Returns((int id, bool details, CancellationToken token) => Task.FromResult(_cells.SingleOrDefault(cell => cell.Id == id)));
@@ -308,9 +421,35 @@ public class StockInReservationRegression_Tests
             settings.Setup(service => service.GetSetting(It.IsAny<string>())).ReturnsAsync("false");
             var cellOptions = new Mock<IOptionsSnapshot<AllocationRulesOptions>>();
             cellOptions.SetupGet(options => options.Value).Returns(new AllocationRulesOptions());
-            var cellManager = new CellManager(cellRepository.Object, cellOptions.Object, settings.Object);
+            var wcsOptions = new Mock<IOptionsSnapshot<WCSOptions>>();
+            var config = new WCSOptions { WCSSimulation = physicalCellCodes == null, Enable = true, Server = "http://localhost" };
+            if (physicalCellCodes != null)
+                config.PhysicalStockCellCodes = physicalCellCodes;
+            wcsOptions.SetupGet(options => options.Value).Returns(config);
+            var handler = new Mock<HttpMessageHandler>(MockBehavior.Strict);
+            handler.Protected().Setup<Task<HttpResponseMessage>>("SendAsync",
+                    ItExpr.Is<HttpRequestMessage>(request => request.RequestUri.PathAndQuery ==
+                        $"/wcs/dispatch/rackStorageOrder?warehouseId=1&cellModel={model}"), ItExpr.IsAny<CancellationToken>())
+                .ReturnsAsync(() => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(rackOrder)) });
+            handler.Protected().Setup<Task<HttpResponseMessage>>("SendAsync",
+                    ItExpr.Is<HttpRequestMessage>(request => request.Method == HttpMethod.Post &&
+                        (request.RequestUri.AbsolutePath == "/wcs/dispatch/order/stockOrderCreate" ||
+                         request.RequestUri.AbsolutePath == "/wcs/dispatch/order/checkOrderCreate")), ItExpr.IsAny<CancellationToken>())
+                .Returns(async (HttpRequestMessage request, CancellationToken token) =>
+                {
+                    WcsOrderBody = await request.Content.ReadAsStringAsync(token);
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"success\":true}") };
+                });
+            var httpFactory = new Mock<IHttpClientFactory>();
+            httpFactory.Setup(factory => factory.CreateClient("TTWCS")).Returns(() => new HttpClient(handler.Object, disposeHandler: false));
+            var wcsManager = new WcsApiManager(httpFactory.Object, wcsOptions.Object);
+            Wcs = wcsManager;
+            var cellManager = new CellManager(cellRepository.Object, cellOptions.Object, settings.Object, wcsManager);
+            Cells = cellManager;
 
             var boxRepository = new Mock<IMaterialBoxRepository>();
+            boxRepository.Setup(repository => repository.FindByIdAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .Returns((int id, bool details, CancellationToken token) => Task.FromResult(Boxes.SingleOrDefault(box => box.Id == id)));
             boxRepository.Setup(repository => repository.FindByMaterialBoxcodeAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                 .Returns((string barcode, bool details, CancellationToken token) => Task.FromResult(Boxes.SingleOrDefault(box => box.MaterialBoxBarcode == barcode)));
             boxRepository.Setup(repository => repository.FindByRfidCodeAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
@@ -339,16 +478,13 @@ public class StockInReservationRegression_Tests
             fbqOptions.SetupGet(options => options.Value).Returns(new FbqOptions());
             var dataFilter = new Mock<Volo.Abp.Data.IDataFilter>();
             dataFilter.Setup(filter => filter.Disable<ISoftDelete>()).Returns(Mock.Of<IDisposable>());
-            var wcsOptions = new Mock<IOptionsSnapshot<WCSOptions>>();
-            wcsOptions.SetupGet(options => options.Value).Returns(new WCSOptions { WCSSimulation = true });
-            var wcsManager = new WcsApiManager(null, wcsOptions.Object);
             Manager = new StockTaskManager(taskRepository.Object, cellRepository.Object, null, cellManager, null, null,
                 fbqOptions.Object, wcsManager, boxManager, null, planManager, null, dataFilter.Object);
             var unitOfWork = new Mock<IUnitOfWork>();
             unitOfWork.Setup(work => work.CompleteAsync(It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
             var unitOfWorkManager = new Mock<IUnitOfWorkManager>();
             unitOfWorkManager.Setup(manager => manager.Begin(It.IsAny<AbpUnitOfWorkOptions>(), It.IsAny<bool>())).Returns(unitOfWork.Object);
-            var material = new MaterialEntity { MaterialCode = "MAT-1", MaterialName = "物料一", MaterialType = "Inch3", MaterialUnit = "g", ValidityDays = 365 };
+            var material = new MaterialEntity { MaterialCode = "MAT-1", MaterialName = "物料一", MaterialType = model, MaterialUnit = "g", ValidityDays = 365 };
             SetId(material, 10);
             var materialRepository = new Mock<IMaterialRepository>();
             materialRepository.Setup(repository => repository.FindByMaterialCodeAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
@@ -402,6 +538,9 @@ public class StockInReservationRegression_Tests
             _cells.Add(cell);
             return cell;
         }
+
+        /// <summary>模拟已有物料绑定但状态仍显示空闲的库位。</summary>
+        public void SetCellMaterial(int id, string barcode) => _cells.Single(cell => cell.Id == id).MaterialCode = barcode;
 
         /// <summary>通过公开 WCS 回调处理完整库存状态变更。</summary>
         public Task<ResultWcsTaskDto> Complete(StockTask task) => Manager.WcsCallBack(new WcsCallBackRequest
