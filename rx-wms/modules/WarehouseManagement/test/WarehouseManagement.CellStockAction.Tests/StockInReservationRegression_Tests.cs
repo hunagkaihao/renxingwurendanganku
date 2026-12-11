@@ -358,6 +358,44 @@ public class StockInReservationRegression_Tests
         fixture.Tasks.Single(task => task.Id == reservation.Id).EndCellId.ShouldBe(fixture.Target.Id);
     }
 
+    /// <summary>首次扫码不需要基础档案或预约，按类型选空库位并直接下发。</summary>
+    [Theory]
+    [InlineData("ML010033-20260929010", null, "ML")]
+    [InlineData("123456", "LL", "LL")]
+    public async Task Scan_creates_and_dispatches_inbound_without_material_master(string barcode, string selectedModel, string model)
+    {
+        var fixture = new ReservationFixture(model, new[] { "1-2-1" });
+        fixture.Target.CellModel = model;
+
+        (await fixture.Service.ScanAndDispatchToWCS(barcode, selectedModel)).ShouldBeTrue();
+
+        var box = fixture.Boxes.Single();
+        box.MaterialBoxBarcode.ShouldBe(barcode);
+        box.CellModel.ShouldBe(model);
+        box.Details.ShouldBeEmpty();
+        box.CellId.ShouldBe(0);
+        var task = fixture.Tasks.Single();
+        task.TaskStatus.ShouldBe(StockTaskStatus.OrderCatched);
+        task.StartCellId.ShouldBe(fixture.Station.Id);
+        task.EndCellId.ShouldBe(fixture.Target.Id);
+    }
+
+    /// <summary>空货架无法分配时，保留柜门状态并且不登记实物、不建单。</summary>
+    [Fact]
+    public async Task Scan_without_free_rack_does_not_create_records()
+    {
+        var fixture = new ReservationFixture("LL", new[] { "1-2-1" });
+        fixture.Target.CellModel = "LL";
+        fixture.Target.SetRunStatus(nameof(CellRunStatus.Disable));
+
+        var error = await Should.ThrowAsync<UserFriendlyException>(() => fixture.Service.ScanAndDispatchToWCS("LL-NEW"));
+
+        error.Message.ShouldContain("空闲货架库位");
+        fixture.Boxes.ShouldBeEmpty();
+        fixture.Tasks.ShouldBeEmpty();
+        fixture.Station.RunStatus.ShouldBe(CellRunStatus.Enable);
+    }
+
     /// <summary>历史原库位已占用时，自动回库必须选择其他空闲库位。</summary>
     [Fact]
     public async Task Return_does_not_reuse_an_occupied_previous_cell()

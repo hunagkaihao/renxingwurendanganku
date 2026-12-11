@@ -126,11 +126,12 @@ namespace WarehouseManagement.StockTasks
         {
             return await _stockTaskAppService.CreateWCSIn(input);
         }
+        [Authorize]
         [HttpPost("scanAndDispatchToWCS")]
-        [SwaggerOperation(summary: "一体机扫码分配库位下任务", Tags = new[] { "StockTasks" })]
-        public async Task<bool> ScanAndDispatchToWCS(string materialBoxBarcode)
+        [SwaggerOperation(summary: "一体机扫码选位并下发入库任务", Tags = new[] { "StockTasks" })]
+        public async Task<bool> ScanAndDispatchToWCS(string materialBoxBarcode, string cellModel = null)
         {
-            return await _stockTaskAppService.ScanAndDispatchToWCS(materialBoxBarcode);
+            return await _stockTaskAppService.ScanAndDispatchToWCS(materialBoxBarcode, cellModel);
         }
         [HttpPost("wcsInSetCell")]
         [SwaggerOperation(summary: "物料任务分配库位", Tags = new[] { "StockTasks" })]

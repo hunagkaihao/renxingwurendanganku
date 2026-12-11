@@ -49,7 +49,7 @@ namespace WarehouseManagement.StockTasks
         /// </summary>
         /// <param name="materialBoxBarcode">物料容器条码</param>
         /// <returns></returns>
-        Task<bool> ScanAndDispatchToWCS(string materialBoxBarcode);
+        Task<bool> ScanAndDispatchToWCS(string materialBoxBarcode, string cellModel = null);
         /// <summary>
         /// 档案入库分配库位
         /// </summary>

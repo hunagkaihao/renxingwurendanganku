@@ -218,11 +218,12 @@ export async function createSampleReservation(input: SampleReservation, cancelTo
     return sampleTask(response.data);
 }
 
-/** 扫描已有预约的完整实物条码下发留样；失败时不改调另一个建单接口。 */
-export async function dispatchSampleIn(barcode: string, cancelToken?: CancelToken): Promise<void> {
+/** 扫码留样，可在无法识别新条码类型时传入膜料或粒料。 */
+export async function dispatchSampleIn(barcode: string, cancelToken?: CancelToken, cellModel?: 'ML' | 'LL' | ''): Promise<void> {
     const code = sampleBarcode(barcode);
     if (!code) throw new Error('请扫描或输入完整物料条码。');
-    const response = await Ajax.post('/api/StockTasks/scanAndDispatchToWCS?materialBoxBarcode=' + encodeURIComponent(code), {}, requestConfig(cancelToken));
+    const query = 'materialBoxBarcode=' + encodeURIComponent(code) + (cellModel ? '&cellModel=' + cellModel : '');
+    const response = await Ajax.post('/api/StockTasks/scanAndDispatchToWCS?' + query, {}, requestConfig(cancelToken));
     if (response.data !== true) throw new Error('留样下发未确认成功，请刷新任务后核对。');
 }
 

@@ -84,9 +84,6 @@ class StocktaskModule extends ListModule<StocktaskState,any,Stocktask>{
         async taskAssign(context:ActionContext<StocktaskState,any>,payload:any){
             await Ajax.post('/api/services/app/ManageMains/TaskAssign?mainId='+payload.mainId);
         },
-        async taskAssignUseRfid(context:ActionContext<StocktaskState,any>,payload:any){
-            await Ajax.post('/api/services/app/ManageMains/taskAssignUseRfid?rfid='+payload.rfid);
-        },
         async taskAssignCell(context:ActionContext<StocktaskState,any>,payload:any){
             await Ajax.post('/api/services/app/ManageMains/TaskAssignWithCell',payload.data);
         },

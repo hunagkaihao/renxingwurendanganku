@@ -645,6 +645,12 @@ namespace WarehouseManagement.StockTasks
                 await unitOfWork.CompleteAsync();
             }
 
+            return await SendWcsStockOrderAsync(stockOrder);
+        }
+
+        /// <summary>将已落库的出入库任务下发至 WCS，允许 WCS 直接回调。</summary>
+        public async Task<bool> SendWcsStockOrderAsync(StockOrderCreateDto stockOrder)
+        {
             var result = await _wcsApiManager.StockOrderCreate(stockOrder);
 
             if (result == null)

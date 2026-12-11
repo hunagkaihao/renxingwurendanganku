@@ -20,8 +20,8 @@
         </div>
       </section>
 
-      <section v-if="direction === 'in' && isAdmin" class="workflow-panel" aria-label="创建入库预约任务">
-        <h2>创建入库预约任务</h2>
+      <details v-if="direction === 'in' && isAdmin" class="workflow-panel" aria-label="入库预约">
+        <summary>创建入库预约（可选）</summary>
         <form class="workflow-form reservation-form" @submit.prevent="createReservation">
           <label>完整实物条码<input v-model="reservation.materialBarcode" required autocomplete="off" :disabled="submitting || wmsOnly" placeholder="扫描或输入新预约的完整实物条码" /></label>
           <label>基础物料编码<input v-model="reservation.materialCode" required :disabled="submitting || wmsOnly" placeholder="输入已维护的基础物料编码" /></label>
@@ -33,14 +33,21 @@
         <p class="workflow-hint">创建人：{{ userName }}。物料名称、类型和有效期取自基础物料档案；预约成功后再扫码确认留样。</p>
         <p v-if="reservationError" class="workflow-error" role="alert">{{ reservationError }}</p>
         <p v-if="reservationNotice" class="workflow-notice" role="status">{{ reservationNotice }}</p>
-      </section>
+      </details>
 
       <section class="workflow-panel">
-        <h2>{{ direction === 'in' ? '扫描已预约样品' : '选择取样样品' }}</h2>
+        <h2>{{ direction === 'in' ? '扫码留样' : '选择取样样品' }}</h2>
         <form class="workflow-form" @submit.prevent="submit">
           <label>完整物料条码
-            <input id="sample-barcode" v-model="barcode" autocomplete="off" :disabled="submitting || wmsOnly"
-              :placeholder="direction === 'in' ? '请扫描或输入预约的完整条码' : '扫描条码，或在下方选择在库样品'" />
+            <input id="sample-barcode" v-model="barcode" autocomplete="off" :disabled="submitting || wmsOnly" @input="inboundCellModel = ''"
+              :placeholder="direction === 'in' ? '请扫描或输入完整实物条码' : '扫描条码，或在下方选择在库样品'" />
+          </label>
+          <label v-if="direction === 'in' && !hasSampleTypePrefix">留样类型
+            <select v-model="inboundCellModel" :disabled="submitting || wmsOnly">
+              <option value="">沿用已登记类型</option>
+              <option value="ML">膜料</option>
+              <option value="LL">粒料</option>
+            </select>
           </label>
           <label v-if="direction === 'out'">库位（选填）
             <input id="sample-cell" v-model="cellCode" autocomplete="off" :disabled="submitting || wmsOnly" placeholder="例如 01-002-01" />
@@ -49,7 +56,7 @@
             {{ submitting ? '正在提交…' : (direction === 'in' ? '确认留样' : '下发取样任务') }}
           </button>
         </form>
-        <p class="workflow-hint">{{ direction === 'in' ? '请先完成入库预约，再扫描实物条码。' : '物料条码与库位至少填写一个；同时填写时必须对应同一实物。' }}</p>
+        <p class="workflow-hint">{{ direction === 'in' ? '扫码后自动分配空闲柜门和库位。首次使用无 ML 或 LL 前缀的条码时请选择留样类型。' : '物料条码与库位至少填写一个；同时填写时必须对应同一实物。' }}</p>
         <p v-if="actionError" class="workflow-error" role="alert" data-testid="action-error">{{ actionError }}</p>
         <p v-if="notice" class="workflow-notice" role="status">{{ notice }}</p>
       </section>
@@ -132,6 +139,10 @@ export default class SampleWorkflow extends AbpBase {
   wmsOnly = AppConsts.wmsOnly;
   /** 原样保存扫码输入，仅提交时去除前后空白。 */
   barcode = '';
+  /** 首次扫描无规格前缀的条码时，使用操作人选择的类型。 */
+  inboundCellModel: 'ML' | 'LL' | '' = '';
+  /** ML、LL 前缀由 WMS 自动识别，无需额外选择。 */
+  get hasSampleTypePrefix() { return /^(ML|LL)/i.test(sampleBarcode(this.barcode)); }
   /** 管理员预约表单，独立于扫码输入，避免查询或扫码覆盖正在填写的内容。 */
   reservation: SampleReservation = { materialBarcode: '', materialCode: '', materialCreateTime: '', startCellCode: '', endCellCode: '' };
   /** datetime-local 输入保留本地时间，不转换成 UTC。 */
@@ -226,7 +237,7 @@ export default class SampleWorkflow extends AbpBase {
   /** 步骤描述只表达业务阶段，不推测具体 PLC 动作完成。 */
   get steps() {
     return this.direction === 'in'
-      ? [{ title: '预约待下发', icon: 'md-barcode' }, { title: '设备接单', icon: 'md-log-in' },
+      ? [{ title: '扫码留样', icon: 'md-barcode' }, { title: '设备接单', icon: 'md-log-in' },
         { title: '入库执行', icon: 'ios-albums' }, { title: '等待完成', icon: 'md-download' }, { title: '留样完成', icon: 'ios-flag' }]
       : [{ title: '选择样品', icon: 'md-search' }, { title: '设备接单', icon: 'md-log-out' },
         { title: '出库执行', icon: 'ios-albums' }, { title: '柜门与完成确认', icon: 'md-open' }, { title: '取样完成', icon: 'ios-flag' }];
@@ -352,6 +363,7 @@ export default class SampleWorkflow extends AbpBase {
   async dispatchReservation() {
     if (!this.selectedTask) return;
     this.barcode = this.selectedTask.materialBarcode;
+    this.inboundCellModel = '';
     await this.submit();
   }
   /** 只发送一次业务写请求，成功后查询真实任务；失败时不推进阶段。 */
@@ -363,7 +375,7 @@ export default class SampleWorkflow extends AbpBase {
       const duplicate = this.tasks.find(task => !sampleTaskEnded(task) && task.taskStatusString !== 'WaitingExecute' &&
         (barcode ? task.materialBarcode === barcode : this.direction === 'out' && task.startCellCode === this.cellCode.trim()));
       if (duplicate) { this.selectedTaskId = duplicate.id; throw new Error('该样品已有执行中的任务，请查看进度，勿重复下发。'); }
-      if (this.direction === 'in') await dispatchSampleIn(barcode, this.cancellation!.token);
+      if (this.direction === 'in') await dispatchSampleIn(barcode, this.cancellation!.token, this.hasSampleTypePrefix ? '' : this.inboundCellModel);
       else {
         const task = await dispatchSampleOut(barcode, this.cellCode, this.cancellation!.token);
         if (!this.alive) return;
@@ -371,7 +383,7 @@ export default class SampleWorkflow extends AbpBase {
         this.awaitingBarcode = task.materialBarcode;
       }
       if (!this.alive) return;
-      if (this.direction === 'in') this.awaitingBarcode = barcode;
+      if (this.direction === 'in') { this.awaitingBarcode = barcode; this.inboundCellModel = ''; }
       this.notice = this.operation + '任务已受理，正在读取实际进度。';
       await this.loadTasks(true);
       if (this.direction === 'out' && this.alive) await this.loadInventory();

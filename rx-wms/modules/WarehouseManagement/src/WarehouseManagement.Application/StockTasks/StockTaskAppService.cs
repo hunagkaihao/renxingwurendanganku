@@ -494,48 +494,82 @@ namespace WarehouseManagement.StockTasks
             result.MaterialBarcode = materialBarcode;
             return result;
         }
-        /// <summary>
-        /// 一体机扫描物料条码分配库位下发入库任务
-        /// </summary>
-        /// <param name="materialBoxBarcode">物料条码</param>
-        /// <returns></returns>
-        /// <exception cref="UserFriendlyException"></exception>
+        /// <summary>执行已有预约，或直接为扫描的实物条码分配点位并下发普通入库。</summary>
+        /// <param name="materialBoxBarcode">完整实物条码。</param>
+        /// <param name="cellModel">新条码无法自动识别时指定 ML（膜料）或 LL（粒料）。</param>
+        /// <returns>WCS 确认建单和开门授权后返回 true。</returns>
+        [Authorize]
         [UnitOfWork]
-        public async Task<bool> ScanAndDispatchToWCS(string materialBoxBarcode)
+        public async Task<bool> ScanAndDispatchToWCS(string materialBoxBarcode, string cellModel = null)
         {
-            OpenDoorDto openDoorDto = new();
-            // 查找对应物料容器
-            var box = await _materialBoxRepository.FindByRfidCodeAsync(materialBoxBarcode);
-            if (box == null)
+            var barcode = materialBoxBarcode?.Trim();
+            if (string.IsNullOrEmpty(barcode))
+                throw new UserFriendlyException("请扫描或输入完整物料条码");
+            if (!_wcsApiManager.WCSEnable && !_wcsApiManager.WCSSimulation)
+                throw new UserFriendlyException("WCS 未启用，无法下发入库任务");
+
+            StockOrderCreateDto order;
+            // 将新条码登记、建单和点位占用一起提交，随后发送 WCS 请求，保证回调能够读取任务。
+            using (var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true, isTransactional: true,
+                isolationLevel: System.Data.IsolationLevel.Serializable))
             {
-                throw new UserFriendlyException("物料容器不存在!!!");
+                var box = await _materialBoxRepository.FindByMaterialBoxcodeAsync(barcode);
+                var task = (await _stockTaskRepository.GetListAsync(task =>
+                        task.MaterialBoxBarcode == barcode && task.TaskTypeCode == TaskType.NPFullStockIn &&
+                        task.TaskStatus == TaskStatus.WaitingExecute))
+                    .OrderByDescending(task => task.Id)
+                    .FirstOrDefault();
+                task ??= await CreateScannedStockInAsync(barcode, cellModel, box);
+                order = await _stockTaskManagement.PrepareWcsStockOrderAsync(task.Id);
+                await unitOfWork.CompleteAsync();
             }
 
-            if (string.IsNullOrWhiteSpace(box.CellModel))
-            {
-                throw new UserFriendlyException("物料容器未设置物料类型，无法分配库位!");
-            }
-            
-            // 根据物料码查找对应物料任务
-            // 同一实物允许多次出入库，只选择本次尚未下发的入库预约，避免命中旧任务。
-            var stockTask = (await _stockTaskRepository.GetListAsync(task =>
-                    task.MaterialBoxBarcode == materialBoxBarcode &&
-                    task.TaskTypeCode == TaskType.NPFullStockIn &&
-                    task.TaskStatus == TaskStatus.WaitingExecute))
-                .OrderByDescending(task => task.Id)
-                .FirstOrDefault();
-            if (stockTask == null)
-            {
-                throw new UserFriendlyException("预约入库任务不存在,请重新预约入库任务.");
-            }
-            // 分配物料库位并下发任务给RCS
-            await WCSSetCell(stockTask.Id);
-            
-            // 开柜门
-            openDoorDto.OrderCode = stockTask.Id.ToString();
-            await _wcsApiManager.OpenDoorForOrder(openDoorDto);
+            if (!await _stockTaskManagement.SendWcsStockOrderAsync(order))
+                throw new UserFriendlyException("WCS 未确认入库任务，请刷新任务后核对");
 
+            var door = await _wcsApiManager.OpenDoorForOrder(new OpenDoorDto { OrderCode = order.OrderCode });
+            if (door == null || !door.success)
+                throw new UserFriendlyException(door?.message ?? "入库任务已下发，WCS 未确认柜门授权");
             return true;
+        }
+
+        /// <summary>无预约时按实物类型选位并建单，首次扫码只登记实物容器。</summary>
+        private async Task<StockTask> CreateScannedStockInAsync(string barcode, string requestedModel, MaterialBox box)
+        {
+            var selectedModel = requestedModel?.Trim().ToUpperInvariant();
+            if (!string.IsNullOrEmpty(selectedModel) && !CellManager.UsesRackStorageOrder(selectedModel))
+                throw new UserFriendlyException("留样类型必须为膜料 ML 或粒料 LL");
+
+            var model = box?.CellModel?.Trim();
+            if (string.IsNullOrEmpty(model))
+            {
+                var prefix = barcode.Length >= 2 ? barcode.Substring(0, 2).ToUpperInvariant() : null;
+                model = CellManager.UsesRackStorageOrder(prefix) ? prefix : selectedModel;
+            }
+            if (string.IsNullOrEmpty(model))
+                throw new UserFriendlyException("无法从条码识别留样类型，请选择膜料或粒料");
+            if (!string.IsNullOrEmpty(selectedModel) && selectedModel != model)
+                throw new UserFriendlyException("所选留样类型与实物条码对应的类型不一致");
+
+            var station = box?.CellId > 0 ? await _cellManager.GetByIdAsync(box.CellId) : await _cellManager.GetEmptyStation(1, model);
+            if (station == null || station.CellType != CellType.Station)
+                throw new UserFriendlyException(box?.CellId > 0 ? "物料已绑定到库位，无法重复入库" : "没有匹配留样类型的空闲柜门");
+
+            var target = await _cellManager.GetEmptyCell(1, model, forStorage: true);
+            if (target == null)
+                throw new UserFriendlyException("没有匹配留样类型的空闲货架库位");
+
+            if (box == null)
+                box = await _materialBoxRepository.InsertAsync(new MaterialBox(barcode, barcode) { CellModel = model }, true);
+            else if (string.IsNullOrWhiteSpace(box.CellModel))
+                box.CellModel = model;
+
+            var task = await _stockTaskManagement.CreateWCSIn(TaskType.NPFullStockIn.ToString(), box);
+            task.StartCellId = station.Id;
+            task.StartCellCode = station.CellCode;
+            task.EndCellId = target.Id;
+            task.EndCellCode = target.CellCode;
+            return await _stockTaskRepository.UpdateAsync(task, true);
         }
         
         /// <summary>
