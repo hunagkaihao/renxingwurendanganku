@@ -16,9 +16,6 @@
         <button type="button" class="portal-tool" @click="userRegister" title="人员注册">
           <Icon type="ios-person-outline" size="22" /><span>人员注册</span>
         </button>
-        <button type="button" class="portal-tool" @click="logout" title="退出操作台">
-          <Icon type="ios-power" size="21" /><span>退出</span>
-        </button>
       </nav>
     </header>
 
@@ -302,13 +299,6 @@ export default class Login extends AbpBase {
       });
       lockScreenBack.style.width = lockScreenBack.style.height = size + 'px';
   }
-  logout()
-  {   
-          this.$router.push({
-              name: 'windowsclose'
-          });
-
- }
   usersync()
   {
     try {
