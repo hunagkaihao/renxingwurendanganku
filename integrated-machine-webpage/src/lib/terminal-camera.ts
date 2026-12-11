@@ -69,10 +69,15 @@ export async function authorizeCameraDevices(mediaDevices: MediaDevices, isCurre
     }
 }
 
-/** 保留用户明确选择的设备；仅在唯一候选明确标识为 RGB、USB 或外接设备时自动选择。 */
-export function selectExternalCamera(devices: MediaDeviceInfo[], selectedId: string): string {
+/** 保留仍可用的已选设备。登录页启用默认选择时，优先取 RGB，其次取 USB 或外接设备，再按列表顺序取有名称的候选。 */
+export function selectExternalCamera(devices: MediaDeviceInfo[], selectedId: string, allowFirstNamed: boolean = false): string {
     if (selectedId && devices.some(device => device.deviceId === selectedId)) return selectedId;
     const candidates = devices.filter(device => /rgb|usb|external|外接/i.test(device.label));
+    if (allowFirstNamed) {
+        const preferred = candidates.find(device => /rgb/i.test(device.label)) || candidates[0] ||
+            devices.find(device => device.label.trim());
+        return preferred ? preferred.deviceId : '';
+    }
     return candidates.length === 1 ? candidates[0].deviceId : '';
 }
 

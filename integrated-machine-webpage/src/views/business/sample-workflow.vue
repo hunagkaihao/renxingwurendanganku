@@ -472,9 +472,9 @@ export default class SampleWorkflow extends AbpBase {
   .reservation-form label, .reservation-form input { min-width: 0; }
   .reservation-form button { min-height: 46px; white-space: nowrap; }
 }
-input { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid #8ca3be; border-radius: 8px; font: inherit; color: #243c58; background: white; }
+input, select { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid #8ca3be; border-radius: 8px; font: inherit; color: #243c58; background: white; }
 button { min-height: 44px; padding: 9px 17px; border: 1px solid #7396c2; border-radius: 8px; font: inherit; background: #e3edf9; color: #214c83; cursor: pointer; touch-action: manipulation; }
-button[type='submit'] { background: #2465b2; color: white; }button:disabled { cursor: default; opacity: .55; }button:focus, input:focus { outline: 3px solid #98b9e7; outline-offset: 2px; }
+button[type='submit'] { background: #2465b2; color: white; }button:disabled { cursor: default; opacity: .55; }button:focus, input:focus, select:focus { outline: 3px solid #98b9e7; outline-offset: 2px; }
 .workflow-info, .workflow-hint { margin-top: 8px; color: #52657d; line-height: 1.7; }.workflow-info { margin: 0; padding: 12px 18px; background: #eaf0f9; border-radius: 10px; }
 .workflow-error { margin-top: 12px; padding: 12px 15px; color: #a52c32; background: #fff0f0; border: 1px solid #e3b2b4; border-radius: 8px; overflow-wrap: break-word; }
 .workflow-notice { margin-top: 12px; padding: 12px 15px; background: #e7f3ed; border-radius: 8px; color: #285f4c; }

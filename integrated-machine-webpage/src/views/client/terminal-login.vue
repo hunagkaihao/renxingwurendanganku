@@ -216,7 +216,7 @@ export default class TerminalLogin extends AbpBase {
     }
   }
 
-  /** 刷新外接候选设备；权限尚未授予时名称可能为空，需用户明确选择设备。 */
+  /** 刷新外接候选设备并选定已识别设备；浏览器仅提供匿名设备时等待授权。 */
   async refreshCameras() {
     if (this.cameraOpening || this.submitting || this.method !== 'face') return;
     const generation = ++this.generation;
@@ -234,9 +234,6 @@ export default class TerminalLogin extends AbpBase {
       if (generation !== this.generation || this.method !== 'face') return;
       this.cameraPermissionState = permission;
       this.updateCameraDevices(devices);
-      if (this.cameraDevices.length && !this.cameraDeviceId && !this.cameraNeedsAuthorization) {
-        this.errorMessage = '请选择外接摄像头；首次授权前名称可能不可见，请在浏览器授权时确认外接设备。';
-      }
     } catch (error) {
       if (generation === this.generation) this.errorMessage = terminalCameraError(error);
     } finally {
@@ -244,7 +241,7 @@ export default class TerminalLogin extends AbpBase {
     }
   }
 
-  /** 主动申请摄像头权限，临时默认流只用来列举设备，随后关闭并等待用户选择外接设备。 */
+  /** 主动申请摄像头权限，用临时流列举设备并更新默认选项，随后关闭临时流。 */
   async authorizeCameras() {
     if (this.cameraOpening || this.submitting || this.method !== 'face') return;
     const generation = ++this.generation;
@@ -275,7 +272,7 @@ export default class TerminalLogin extends AbpBase {
     this.cameraNeedsAuthorization = discovery.needsAuthorization;
     this.cameraNotice = discovery.message;
     if (!this.cameraDevices.some(device => device.deviceId === this.cameraDeviceId))
-      this.cameraDeviceId = allowAutoSelect ? selectExternalCamera(this.cameraDevices, '') : '';
+      this.cameraDeviceId = allowAutoSelect ? selectExternalCamera(this.cameraDevices, '', true) : '';
   }
 
   /** 切换设备前释放旧流，随后只申请当前选定的摄像头。 */
