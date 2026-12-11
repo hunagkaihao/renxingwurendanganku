@@ -8,7 +8,7 @@ namespace WarehouseManagement.Cells.Dto
     public class PagingInventoryCellInput : PagingBase
     {
         /// <summary>
-        /// 库位名称或库位编码关键字。
+        /// 库位名称、库位编码或实物条码关键字。
         /// </summary>
         public string Filter { get; set; }
     }

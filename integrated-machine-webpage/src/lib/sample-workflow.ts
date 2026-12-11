@@ -181,7 +181,7 @@ export async function readSampleStations(cancelToken?: CancelToken): Promise<Sam
     return response.data.items.filter((cell: SampleCell) => cell.cellType === 'Station');
 }
 
-/** 按库位关键字分页读取在库样品，Filter 的语义与 WMS 库存接口一致。 */
+/** 按库位编码、库位名称或实物条码关键字分页读取在库样品。 */
 export async function readSampleInventory(filter: string, pageIndex: number, cancelToken?: CancelToken): Promise<{ items: SampleCell[], totalCount: number }> {
     const response = await Ajax.post('/api/Cells/inventory/page', {
         filter: filter.trim(), pageIndex, pageSize: 10

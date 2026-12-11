@@ -49,8 +49,8 @@
               <option value="LL">粒料</option>
             </select>
           </label>
-          <label v-if="direction === 'out'">库位（选填）
-            <input id="sample-cell" v-model="cellCode" autocomplete="off" :disabled="submitting || wmsOnly" placeholder="例如 01-002-01" />
+          <label v-if="direction === 'out'">库位（选填，列-面-层-节-位）
+            <input id="sample-cell" v-model="cellCode" autocomplete="off" :disabled="submitting || wmsOnly" placeholder="例如 1-2-3-1-2" />
           </label>
           <button type="submit" data-testid="submit-sample" :disabled="submitting || wmsOnly || !tasksFresh">
             {{ submitting ? '正在提交…' : (direction === 'in' ? '确认留样' : '下发取样任务') }}
@@ -86,7 +86,7 @@
       <section v-if="direction === 'out'" class="workflow-panel" aria-label="在库样品">
         <header class="workflow-section-title"><h2>在库样品</h2><span>共 {{ inventoryTotal }} 条</span></header>
         <form class="workflow-form" @submit.prevent="searchInventory">
-          <label>按库位筛选<input v-model="inventoryFilter" placeholder="输入库位编码或名称" /></label>
+          <label>按实物条码或库位筛选<input v-model="inventoryFilter" placeholder="输入实物条码、库位编码或名称" /></label>
           <button type="submit" :disabled="inventoryLoading">查询库存</button>
         </form>
         <p v-if="inventoryError" class="workflow-error" role="alert">{{ inventoryError }}</p>

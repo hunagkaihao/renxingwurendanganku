@@ -22,7 +22,8 @@ namespace WarehouseManagement.EntityFrameworkCore.Cells
             return await (await GetDbSetAsync())
                 .IncludeDetails(includeDetails)
                 .WhereIf(!filter.IsNullOrWhiteSpace(),
-                    e => (e.CellName.Contains(filter) || e.CellCode.Contains(filter)))
+                    e => e.CellName.Contains(filter) || e.CellCode.Contains(filter) ||
+                         (onlyHasMaterial && e.MaterialCode != null && e.MaterialCode.Contains(filter)))
                 .WhereIf(!materialCode.IsNullOrWhiteSpace(),
                     e => e.MaterialCode != null && e.MaterialCode.Contains(materialCode))
                 .WhereIf(onlyHasMaterial,
@@ -42,7 +43,8 @@ namespace WarehouseManagement.EntityFrameworkCore.Cells
         {
             return await (await GetDbSetAsync())
                 .WhereIf(!filter.IsNullOrWhiteSpace(),
-                    e => (e.CellName.Contains(filter) || e.CellCode.Contains(filter)))
+                    e => e.CellName.Contains(filter) || e.CellCode.Contains(filter) ||
+                         (onlyHasMaterial && e.MaterialCode != null && e.MaterialCode.Contains(filter)))
                 .WhereIf(!materialCode.IsNullOrWhiteSpace(),
                     e => e.MaterialCode != null && e.MaterialCode.Contains(materialCode))
                 .WhereIf(onlyHasMaterial,
