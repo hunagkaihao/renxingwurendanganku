@@ -32,7 +32,7 @@ ajax.interceptors.response.use((respon)=>{
     }else if(!!error.response&&!!error.response.data.error&&!!error.response.data.error.message){
         vm.$Modal.error({title:window.abp.localization.localize("LoginFailed"),content:error.response.data.error.message})
     }else if(!error.response){
-        vm.$Modal.error(window.abp.localization.localize('UnknownError'));
+        vm.$Modal.error({ title: '连接失败', content: '无法连接 WMS，请检查服务器或网络。' });
     }
     setTimeout(()=>{
        vm.$Message.destroy();
