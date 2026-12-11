@@ -18,7 +18,7 @@
           </button>
         </div>
         <div id="sample-login-panel" class="sample-login-panel" role="tabpanel" :aria-labelledby="'login-tab-' + method">
-          <form v-if="method === 'password'" autocomplete="off" @submit.prevent="submit">
+          <form v-if="method === 'password'" autocomplete="off" @submit.prevent="submit" @keydown.esc="closeKeyboard">
             <label for="terminal-account">账号</label>
             <input id="terminal-account" ref="account" v-model="account" autocomplete="off" :readonly="!credentialsEditable.account"
               :disabled="submitting" placeholder="请输入 WMS 账号" @focus="activateInput('account')">
@@ -26,7 +26,20 @@
             <input id="terminal-password" ref="password" v-model="password" type="password" autocomplete="new-password" :readonly="!credentialsEditable.password"
               :disabled="submitting" placeholder="请输入密码" @focus="activateInput('password')">
             <div class="sample-login-keyboard"><span>使用账号和密码验证身份</span>
-              <button type="button" :disabled="submitting" @click="openKeyboard"><Icon type="ios-keypad-outline" /> 打开键盘</button>
+              <button type="button" :disabled="submitting" :aria-expanded="keyboardOpen" aria-controls="terminal-keyboard" @click="toggleKeyboard">
+                <Icon type="ios-keypad-outline" /> {{ keyboardOpen ? '收起键盘' : '打开键盘' }}
+              </button>
+            </div>
+            <div v-show="keyboardOpen" id="terminal-keyboard" class="sample-login-keys" role="group" aria-label="屏幕键盘" @mousedown.prevent>
+              <div v-for="row in keyboardRows" :key="row" class="sample-login-key-row">
+                <button v-for="key in row.split('')" :key="key" type="button" :disabled="submitting" @click="typeKey(key)">{{ key }}</button>
+              </div>
+              <div class="sample-login-key-actions">
+                <button type="button" :disabled="submitting || keyboardSymbols" :aria-pressed="keyboardUppercase" @click="keyboardUppercase = !keyboardUppercase">大写</button>
+                <button type="button" :disabled="submitting" :aria-pressed="keyboardSymbols" @click="keyboardSymbols = !keyboardSymbols">符号</button>
+                <button type="button" :disabled="submitting" @click="typeKey(' ')">空格</button>
+                <button type="button" :disabled="submitting" @click="typeKey()">退格</button>
+              </div>
             </div>
             <button type="submit" class="sample-login-submit" :disabled="submitting || !destination">
               {{ submitting ? '正在登录…' : '登录并继续' }}
@@ -122,8 +135,12 @@ export default class TerminalLogin extends AbpBase {
   cameraNotice: string = '';
   /** 当前站点的摄像头权限；不支持查询时为 unknown。 */
   cameraPermissionState: CameraPermissionState = 'unknown';
-  /** 打开系统键盘前恢复焦点的输入框。 */
-  activeInput: string = 'account';
+  /** 屏幕键盘输入到最近聚焦的账号或密码框。 */
+  activeInput: 'account' | 'password' = 'account';
+  /** 屏幕键盘是否展开，以及当前的大写和符号状态。 */
+  keyboardOpen = false;
+  keyboardUppercase = false;
+  keyboardSymbols = false;
   /** 本页面持有的摄像头流，切换方式或离开页面时释放。 */
   private stream: MediaStream | null = null;
   /** 取消当前 HTTP 登录请求。 */
@@ -148,6 +165,16 @@ export default class TerminalLogin extends AbpBase {
     return this.destination.indexOf('stockout') === 0 ? '取样' : '留样';
   }
 
+  /** 布局覆盖可打印的 ASCII 字母、数字和符号，空格由单独按键输入。 */
+  get keyboardRows(): string[] {
+    const digits = '1234567890';
+    if (this.keyboardSymbols) {
+      return [digits, '!@#$%^&*()', '-_=+[]{}\\|', ';:\'",.<>/?', '`~'];
+    }
+    const letters = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+    return [digits, ...letters.map(row => this.keyboardUppercase ? row.toUpperCase() : row)];
+  }
+
   /** 开始新的终端身份验证，不复用上一人的登录身份。 */
   created() {
     this.resetCredentials();
@@ -161,10 +188,14 @@ export default class TerminalLogin extends AbpBase {
     this.account = '';
     this.password = '';
     this.credentialsEditable = { account: false, password: false };
+    this.activeInput = 'account';
+    this.closeKeyboard();
+    this.keyboardUppercase = false;
+    this.keyboardSymbols = false;
   }
 
   /** 用户点击或使用屏幕键盘聚焦后开放对应输入框，不读取浏览器或本地存储中的凭据。 */
-  activateInput(input: string) {
+  activateInput(input: 'account' | 'password') {
     this.activeInput = input;
     if (input === 'account') this.credentialsEditable.account = true;
     if (input === 'password') this.credentialsEditable.password = true;
@@ -313,17 +344,33 @@ export default class TerminalLogin extends AbpBase {
     if (camera) camera.srcObject = null;
   }
 
-  /** 使用一体机现有屏幕键盘桥接；普通浏览器仍可使用系统键盘。 */
-  openKeyboard() {
-    const input = this.$refs[this.activeInput] as HTMLInputElement;
-    if (input) input.focus();
-    try {
-      const keyboard = (window as any).veinjs;
-      if (!keyboard || typeof keyboard.openosk !== 'function') throw new Error('keyboard unavailable');
-      keyboard.openosk();
-    } catch (error) {
-      this.$Message.info('请使用系统屏幕键盘或外接键盘输入');
+  /** 展开或收起网页屏幕键盘，展开时聚焦当前输入框。 */
+  toggleKeyboard() {
+    if (this.keyboardOpen) {
+      this.closeKeyboard();
+      return;
     }
+    this.keyboardOpen = true;
+    (this.$refs[this.activeInput] as HTMLInputElement).focus();
+  }
+
+  /** 收起屏幕键盘，保留已输入的内容。 */
+  closeKeyboard() {
+    this.keyboardOpen = false;
+  }
+
+  /** 在光标处输入或替换选区，无字符参数时执行退格。 */
+  typeKey(key?: string) {
+    if (this.submitting || !this.keyboardOpen) return;
+    const field = this.activeInput;
+    const input = this.$refs[field] as HTMLInputElement;
+    const end = input.selectionEnd === null ? input.value.length : input.selectionEnd;
+    let start = input.selectionStart === null ? end : input.selectionStart;
+    if (key === undefined && start === end) {
+      start = Array.from(input.value.slice(0, start)).slice(0, -1).join('').length;
+    }
+    input.setRangeText(key || '', start, end, 'end');
+    this[field] = input.value;
   }
 
   /** 拍摄当前预览帧，只在内存中编码，不保存照片。 */
