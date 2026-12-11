@@ -693,6 +693,9 @@ namespace WarehouseManagement.StockTasks
                 throw new UserFriendlyException(message: "物料容器所在库位与输入库位不一致，出库任务下发失败!");
             }
 
+            if (!string.IsNullOrWhiteSpace(input.EndStationCode))
+                return await DispatchToRequestedStationAsync(box, input.EndStationCode.Trim());
+
             stockTaskDto.MaterialBoxId = box.Id;
             //创建任务
             var stock = await CreateWCSOut(stockTaskDto);
@@ -705,6 +708,29 @@ namespace WarehouseManagement.StockTasks
             // 当前 ClientOutCell 的外层事务在 MySQL 可重复读隔离级别下不可见该提交，
             // 不再重复查询，以免将已下发的任务误判为不存在。
             return stock;
+        }
+
+        /// <summary>在同一事务中创建取样任务并占用指定窗口，提交后再下发 WCS。</summary>
+        private async Task<StockTaskDto> DispatchToRequestedStationAsync(MaterialBox box, string stationCode)
+        {
+            StockTask task;
+            StockOrderCreateDto order;
+            using (var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true, isTransactional: true,
+                isolationLevel: System.Data.IsolationLevel.Serializable))
+            {
+                var currentBox = await _materialBoxRepository.FindByIdAsync(box.Id);
+                if (currentBox == null || currentBox.CellId != box.CellId)
+                    throw new UserFriendlyException("样品库位已变更，请刷新库存后重试");
+
+                task = await _stockTaskManagement.CreateWCSOut(TaskType.NPSortStockOut.ToString(), currentBox);
+                order = await _stockTaskManagement.PrepareWcsStockOrderAsync(task.Id, stationCode);
+                await unitOfWork.CompleteAsync();
+            }
+
+            if (!await _stockTaskManagement.SendWcsStockOrderAsync(order))
+                throw new UserFriendlyException("WCS 未确认取样任务，请刷新任务后核对");
+
+            return base.ObjectMapper.Map<StockTask, StockTaskDto>(task);
         }
         
         /// <summary>

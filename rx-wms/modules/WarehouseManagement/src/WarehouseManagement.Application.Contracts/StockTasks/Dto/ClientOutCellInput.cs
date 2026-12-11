@@ -14,5 +14,10 @@ namespace WarehouseManagement.StockTasks.Dto
         /// WMS 库位编码、库位名称或已登记、映射的物理库位码（列-面-层-节-位）。与物料条码至少填写一个。
         /// </summary>
         public string CellCode { get; set; }
+
+        /// <summary>
+        /// 可选取样窗口编码，例如 12001。留空时按物料规格自动分配。
+        /// </summary>
+        public string EndStationCode { get; set; }
     }
 }

@@ -227,13 +227,13 @@ export async function dispatchSampleIn(barcode: string, cancelToken?: CancelToke
     if (response.data !== true) throw new Error('留样下发未确认成功，请刷新任务后核对。');
 }
 
-/** 普通取样以完整实物条码或库位定位，至少传入其中一个。 */
-export async function dispatchSampleOut(barcode: string, cellCode: string, cancelToken?: CancelToken): Promise<SampleTask> {
+/** 普通取样按条码或库位定位，可指定取样窗口，留空时由 WMS 自动分配。 */
+export async function dispatchSampleOut(barcode: string, cellCode: string, cancelToken?: CancelToken, endStationCode: string = ''): Promise<SampleTask> {
     const materialBarcode = sampleBarcode(barcode);
     const location = cellCode.trim();
     if (!materialBarcode && !location) throw new Error('请输入物料条码、库位，或从在库样品中选择。');
     const response = await Ajax.post('/api/StockTasks/clientOutCell', {
-        materialBarcode, cellCode: location
+        materialBarcode, cellCode: location, ...(endStationCode ? { endStationCode } : {})
     }, requestConfig(cancelToken));
     return sampleTask(response.data);
 }

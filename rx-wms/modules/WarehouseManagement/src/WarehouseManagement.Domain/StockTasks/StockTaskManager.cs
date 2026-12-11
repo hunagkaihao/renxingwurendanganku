@@ -458,10 +458,11 @@ namespace WarehouseManagement.StockTasks
         /// 自动分配库位
         /// </summary>
         /// <param name="StockTaskId">任务id</param>
+        /// <param name="requestedStationCode">普通取样的指定窗口编码；为空时沿用原分配逻辑。</param>
         /// <returns></returns>
         /// <exception cref="UserFriendlyException"></exception>
         [UnitOfWork]
-      public async Task<StockOrderCreateDto> PrepareWcsStockOrderAsync(int StockTaskId)
+      public async Task<StockOrderCreateDto> PrepareWcsStockOrderAsync(int StockTaskId, string requestedStationCode = null)
         {
             // 查询任务
             var stockTask = await _stockTaskRepository.FindByIdAsync(StockTaskId);
@@ -507,7 +508,13 @@ namespace WarehouseManagement.StockTasks
                     }
 
                     // 分配目标库位
-                    if (stockTask.EndCellId == 0 || stockTask.EndCellId == null)
+                    if (!string.IsNullOrEmpty(requestedStationCode))
+                    {
+                        endCell = await FindRequestedOutStationAsync(stockTask, startCell, cellModel, requestedStationCode);
+                        stockTask.EndCellId = endCell.Id;
+                        stockTask.EndCellCode = endCell.CellCode;
+                    }
+                    else if (stockTask.EndCellId == 0 || stockTask.EndCellId == null)
                     {
                         // 膜料和粒料按物理顺序分配，其他规格优先沿用上次出库库位。
                         if(stockTask.TaskTypeCode != TaskType.NPSortStockOut &&
@@ -631,6 +638,32 @@ namespace WarehouseManagement.StockTasks
             {
                 throw new UserFriendlyException("任务不存在");
             }
+        }
+
+        /// <summary>校验指定窗口属于样品所在仓库，规格匹配，且未被库存或活动任务占用。</summary>
+        private async Task<Cell> FindRequestedOutStationAsync(StockTask task, Cell startCell, string cellModel, string stationCode)
+        {
+            if (task.TaskTypeCode != TaskType.NPSortStockOut || !WcsDoorLayout.Contains(stationCode))
+                throw new UserFriendlyException("请选择有效的取样窗口");
+
+            var station = (await _cellRepository.GetListAsync(cell => cell.CellCode == stationCode &&
+                cell.CellType == CellType.Station && cell.WarehouseId == startCell.WarehouseId)).FirstOrDefault();
+            if (station == null || station.Id == startCell.Id)
+                throw new UserFriendlyException("所选取样窗口未配置或不可用");
+            if (!string.Equals(station.CellModel?.Trim(), cellModel, StringComparison.Ordinal))
+                throw new UserFriendlyException("所选取样窗口规格与样品类型不一致");
+            if (station.RunStatus != CellRunStatus.Enable || station.CellStatus != CellStatus.Nohave ||
+                !string.IsNullOrWhiteSpace(station.MaterialCode))
+                throw new UserFriendlyException("所选取样窗口已占用或不可用，请选择其他窗口");
+
+            var activeTasks = await _stockTaskRepository.GetListAsync(other => other.Id != task.Id &&
+                other.TaskStatus != TaskStatus.Complete && other.TaskStatus != TaskStatus.Cancel &&
+                other.TaskStatus != TaskStatus.ExceptionComplete &&
+                (other.StartCellId == station.Id || other.EndCellId == station.Id));
+            if (activeTasks.Count > 0)
+                throw new UserFriendlyException("所选取样窗口已被其他任务占用，请选择其他窗口");
+
+            return station;
         }
 
         /// <summary>

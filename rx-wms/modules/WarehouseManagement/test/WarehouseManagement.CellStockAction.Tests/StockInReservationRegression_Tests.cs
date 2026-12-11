@@ -133,6 +133,63 @@ public class StockInReservationRegression_Tests
         fixture.Tasks.Single().StartCellCode.ShouldBe("13-2-5-3-2");
     }
 
+    /// <summary>选中的窗口写入任务并作为 WCS 终点，下发前已提交窗口占用。</summary>
+    [Fact]
+    public async Task Stock_out_to_requested_station_uses_exact_wcs_destination()
+    {
+        var fixture = new ReservationFixture(physicalCellCodes: new() { ["1-2-1"] = "13-2-5-3-2" });
+        var station = fixture.AddCell(3, "12001", CellType.Station);
+        var box = fixture.AddBox();
+        box.CellId = fixture.Target.Id;
+
+        var task = await fixture.Service.ClientOutCell(new ClientOutCellInput
+            { MaterialBarcode = box.MaterialBoxBarcode, EndStationCode = " 12001 " });
+
+        task.EndCellCode.ShouldBe("12001");
+        station.RunStatus.ShouldBe(CellRunStatus.Selected);
+        fixture.Station.RunStatus.ShouldBe(CellRunStatus.Enable);
+        fixture.CompletedWorkUnits.ShouldBe(1);
+        using var payload = JsonDocument.Parse(fixture.WcsOrderBody);
+        payload.RootElement.GetProperty("endNode").GetString().ShouldBe("12001");
+    }
+
+    /// <summary>指定窗口不可用时不提交占用，也不改派到其他窗口。</summary>
+    [Theory]
+    [InlineData("missing", "未配置")]
+    [InlineData("occupied", "已占用")]
+    [InlineData("disabled", "不可用")]
+    [InlineData("model", "规格")]
+    [InlineData("active", "其他任务")]
+    public async Task Stock_out_to_requested_station_rejects_unavailable_destination(string scenario, string message)
+    {
+        var fixture = new ReservationFixture(physicalCellCodes: new() { ["1-2-1"] = "13-2-5-3-2" });
+        var box = fixture.AddBox();
+        box.CellId = fixture.Target.Id;
+        if (scenario != "missing")
+        {
+            var station = fixture.AddCell(3, "12001", CellType.Station);
+            switch (scenario)
+            {
+                case "occupied": station.MaterialCode = "OTHER-BARCODE"; break;
+                case "disabled": station.SetRunStatus(nameof(CellRunStatus.Disable)); break;
+                case "model": station.CellModel = "OtherType"; break;
+                case "active":
+                    var task = fixture.AddTask(TaskType.NPSortStockOut, StockTaskStatus.WaitingExecute);
+                    task.MaterialBoxBarcode = "OTHER-BARCODE";
+                    task.EndCellId = station.Id;
+                    break;
+            }
+        }
+
+        var error = await Should.ThrowAsync<UserFriendlyException>(() => fixture.Service.ClientOutCell(new ClientOutCellInput
+            { MaterialBarcode = box.MaterialBoxBarcode, EndStationCode = "12001" }));
+
+        error.Message.ShouldContain(message);
+        fixture.CompletedWorkUnits.ShouldBe(0);
+        fixture.WcsOrderBody.ShouldBeNull();
+        fixture.Station.RunStatus.ShouldBe(CellRunStatus.Enable);
+    }
+
     /// <summary>由库位表保存的层和节按原顺序用于入库，编辑其他字段时保留物理地址。</summary>
     [Fact]
     public async Task Reservation_uses_persisted_physical_cell_in_layer_section_order()
@@ -439,6 +496,8 @@ public class StockInReservationRegression_Tests
         public Cell Station { get; }
         /// <summary>测试 WCS 接收的最新建单 JSON。</summary>
         public string WcsOrderBody { get; private set; }
+        /// <summary>记录业务调用提交内存事务的次数。</summary>
+        public int CompletedWorkUnits { get; private set; }
 
         /// <summary>配置内存仓储、对象映射和事务边界，业务方法不做替换。</summary>
         public ReservationFixture(string model = "Inch3", string[] rackOrder = null, Dictionary<string, string> physicalCellCodes = null)
@@ -519,7 +578,8 @@ public class StockInReservationRegression_Tests
             Manager = new StockTaskManager(taskRepository.Object, cellRepository.Object, null, cellManager, null, null,
                 fbqOptions.Object, wcsManager, boxManager, null, planManager, null, dataFilter.Object);
             var unitOfWork = new Mock<IUnitOfWork>();
-            unitOfWork.Setup(work => work.CompleteAsync(It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+            unitOfWork.Setup(work => work.CompleteAsync(It.IsAny<CancellationToken>()))
+                .Callback(() => CompletedWorkUnits++).Returns(Task.CompletedTask);
             var unitOfWorkManager = new Mock<IUnitOfWorkManager>();
             unitOfWorkManager.Setup(manager => manager.Begin(It.IsAny<AbpUnitOfWorkOptions>(), It.IsAny<bool>())).Returns(unitOfWork.Object);
             var material = new MaterialEntity { MaterialCode = "MAT-1", MaterialName = "物料一", MaterialType = model, MaterialUnit = "g", ValidityDays = 365 };

@@ -52,6 +52,14 @@
           <label v-if="direction === 'out'">库位（选填，列-面-层-节-位）
             <input id="sample-cell" v-model="cellCode" autocomplete="off" :disabled="submitting || wmsOnly" placeholder="例如 1-2-3-1-2" />
           </label>
+          <label v-if="direction === 'out'">取样窗口（选填）
+            <select id="sample-out-station" v-model="endStationCode" :disabled="submitting || wmsOnly">
+              <option value="">自动分配</option>
+              <option v-for="window in configuredStationWindows" :key="window.code" :value="window.code">
+                {{ window.number }} 号窗口（{{ window.code }}）
+              </option>
+            </select>
+          </label>
           <button type="submit" data-testid="submit-sample" :disabled="submitting || wmsOnly || !tasksFresh">
             {{ submitting ? '正在提交…' : (direction === 'in' ? '确认留样' : '下发取样任务') }}
           </button>
@@ -155,6 +163,8 @@ export default class SampleWorkflow extends AbpBase {
   reservationNotice = '';
   /** 可选出库库位编码，与条码同时填写时由服务端核对。 */
   cellCode = '';
+  /** 指定取样的实体窗口编码，空字符串表示自动分配。 */
+  endStationCode = '';
   /** 当前方向的任务，包含近期已完成任务供核对。 */
   tasks: SampleTask[] = [];
   /** 选中 WMS 任务主键，不与设备编号混用。 */
@@ -254,6 +264,11 @@ export default class SampleWorkflow extends AbpBase {
   /** 实体槽位与精确门号绑定，未配置的槽位依然展示。 */
   get stationWindowRows() {
     return sampleWindowRows(this.stations);
+  }
+  /** 可指定的实体窗口，名称和顺序与下方窗口布局一致。 */
+  get configuredStationWindows() {
+    return this.stationWindowRows.reduce((windows, row) => windows.concat(row.left, row.right),
+      [] as ReturnType<typeof sampleWindowRows>[number]['left']).filter(window => window.station !== null);
   }
   /** 额外或无法分类的柜门保留查看入口，避免布局调整隐藏真实活动任务。 */
   get otherStations() {
@@ -377,8 +392,9 @@ export default class SampleWorkflow extends AbpBase {
       if (duplicate) { this.selectedTaskId = duplicate.id; throw new Error('该样品已有执行中的任务，请查看进度，勿重复下发。'); }
       if (this.direction === 'in') await dispatchSampleIn(barcode, this.cancellation!.token, this.hasSampleTypePrefix ? '' : this.inboundCellModel);
       else {
-        const task = await dispatchSampleOut(barcode, this.cellCode, this.cancellation!.token);
+        const task = await dispatchSampleOut(barcode, this.cellCode, this.cancellation!.token, this.endStationCode);
         if (!this.alive) return;
+        this.endStationCode = '';
         this.selectedTaskId = task.id;
         this.awaitingBarcode = task.materialBarcode;
       }
