@@ -136,6 +136,22 @@ export const WareColumns: BasicColumn[] = [
     },
   },
 ]
+
+// 库位编码按列、面、层、节、位排列；柜门和旧三段编码没有完整物理坐标。
+const rackCoordinateColumns = ['column', 'face', 'layer', 'section', 'position'].map<BasicColumn>(
+  (coordinate, index) => ({
+    title: t(`routes.warehouse.cellManagement_${coordinate}`),
+    dataIndex: `rack_${coordinate}`,
+    width: 50,
+    customRender: ({ record }) => {
+      if (record.cellType !== 'Cell' || typeof record.cellCode !== 'string') return '-';
+
+      const parts = /^(0*[1-9]\d*)-(0*[12])-(0*[1-9]\d*)-(0*[1-9]\d*)-(0*[1-9]\d*)$/.exec(record.cellCode.trim());
+      return parts ? Number(parts[index + 1]) : '-';
+    },
+  }),
+);
+
 export const tableColumns: BasicColumn[] = [
   {
     title: t('routes.warehouse.cellManagement_cellCode'),
@@ -165,21 +181,7 @@ export const tableColumns: BasicColumn[] = [
       return cellTypeSelectItem.filter((f) => f.value == text)[0].label;
     },
   },
-  {
-    title: t('routes.warehouse.cellManagement_x'),
-    dataIndex: 'cell_x',
-    width: 50,
-  },
-  {
-    title: t('routes.warehouse.cellManagement_y'),
-    dataIndex: 'cell_y',
-    width: 50,
-  },
-  {
-    title: t('routes.warehouse.cellManagement_z'),
-    dataIndex: 'cell_z',
-    width: 50,
-  },
+  ...rackCoordinateColumns,
   {
     title: t('库位状态'),
     dataIndex: 'cellStatus',

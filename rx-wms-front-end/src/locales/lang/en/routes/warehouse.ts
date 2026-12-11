@@ -21,6 +21,11 @@ export default {
   cellManagement_z: 'Z',
   cellManagement_x: 'X',
   cellManagement_y: 'Y',
+  cellManagement_column: 'Column',
+  cellManagement_face: 'Face',
+  cellManagement_layer: 'Layer',
+  cellManagement_section: 'Section',
+  cellManagement_position: 'Position',
 
   archiveManagement_edit_archives: 'EditArchive',
 };

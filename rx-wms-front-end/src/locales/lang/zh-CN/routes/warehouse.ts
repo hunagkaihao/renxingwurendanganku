@@ -32,6 +32,11 @@ export default {
   cellManagement_x: '排',
   cellManagement_y: '列',
   cellManagement_z: '层',
+  cellManagement_column: '列',
+  cellManagement_face: '面',
+  cellManagement_layer: '层',
+  cellManagement_section: '节',
+  cellManagement_position: '位',
   cellManagement_stationCode: '工作站编码',
   cellManagement_stationName: '工作站名称',
 
