@@ -48,8 +48,10 @@ namespace WarehouseManagement.StockTasks
         /// 扫码分配库位下发任务
         /// </summary>
         /// <param name="materialBoxBarcode">物料容器条码</param>
+        /// <param name="cellModel">可选物料规格，供无法识别条码类型时使用。</param>
+        /// <param name="startStationCode">可选留样柜门编码，留空时按现有规则分配。</param>
         /// <returns></returns>
-        Task<bool> ScanAndDispatchToWCS(string materialBoxBarcode, string cellModel = null);
+        Task<bool> ScanAndDispatchToWCS(string materialBoxBarcode, string cellModel = null, string startStationCode = null);
         /// <summary>
         /// 档案入库分配库位
         /// </summary>

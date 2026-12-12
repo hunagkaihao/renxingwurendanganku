@@ -54,8 +54,8 @@
             <input id="sample-cell" ref="cellCode" v-model="cellCode" autocomplete="off" :disabled="submitting || wmsOnly"
               @click.stop="keyboardField = 'cellCode'" placeholder="例如 1-2-3-1-2" />
           </label>
-          <label v-if="direction === 'out'">取样窗口（选填）
-            <select id="sample-out-station" v-model="endStationCode" :disabled="submitting || wmsOnly">
+          <label>{{ direction === 'in' ? '留样柜门（选填）' : '取样窗口（选填）' }}
+            <select :id="direction === 'in' ? 'sample-in-station' : 'sample-out-station'" v-model="stationCode" :disabled="submitting || wmsOnly">
               <option value="">自动分配</option>
               <option v-for="window in configuredStationWindows" :key="window.code" :value="window.code">
                 {{ window.number }} 号窗口（{{ window.code }}）
@@ -68,7 +68,7 @@
         </form>
         <TerminalKeyboard v-if="keyboardField === 'barcode' || keyboardField === 'cellCode'"
           :disabled="submitting || wmsOnly" @click.native.stop @type-key="typeKey" />
-        <p class="workflow-hint">{{ direction === 'in' ? '扫码后自动分配空闲柜门和库位。首次使用无 ML 或 LL 前缀的条码时请选择留样类型。' : '物料条码与库位至少填写一个；同时填写时必须对应同一实物。' }}</p>
+        <p class="workflow-hint">{{ direction === 'in' ? '柜门留空时自动分配，货架库位由系统分配。首次使用无 ML 或 LL 前缀的条码时请选择留样类型。' : '物料条码与库位至少填写一个；同时填写时必须对应同一实物。' }}</p>
         <p v-if="actionError" class="workflow-error" role="alert" data-testid="action-error">{{ actionError }}</p>
         <p v-if="notice" class="workflow-notice" role="status">{{ notice }}</p>
       </section>
@@ -174,8 +174,8 @@ export default class SampleWorkflow extends AbpBase {
   cellCode = '';
   /** 点按的输入框，用于决定键盘显示位置及写入目标；空值表示已收起。 */
   keyboardField: 'barcode' | 'cellCode' | 'inventoryFilter' | null = null;
-  /** 指定取样的实体窗口编码，空字符串表示自动分配。 */
-  endStationCode = '';
+  /** 指定的实体柜门编码，留样为起点，取样为终点；留空时自动分配。 */
+  stationCode = '';
   /** 当前方向的任务，包含近期已完成任务供核对。 */
   tasks: SampleTask[] = [];
   /** 选中 WMS 任务主键，不与设备编号混用。 */
@@ -390,6 +390,7 @@ export default class SampleWorkflow extends AbpBase {
     if (!this.selectedTask) return;
     this.barcode = this.selectedTask.materialBarcode;
     this.inboundCellModel = '';
+    this.stationCode = '';
     await this.submit();
   }
   /** 只发送一次业务写请求，成功后查询真实任务；失败时不推进阶段。 */
@@ -401,15 +402,15 @@ export default class SampleWorkflow extends AbpBase {
       const duplicate = this.tasks.find(task => !sampleTaskEnded(task) && task.taskStatusString !== 'WaitingExecute' &&
         (barcode ? task.materialBarcode === barcode : this.direction === 'out' && task.startCellCode === this.cellCode.trim()));
       if (duplicate) { this.selectedTaskId = duplicate.id; throw new Error('该样品已有执行中的任务，请查看进度，勿重复下发。'); }
-      if (this.direction === 'in') await dispatchSampleIn(barcode, this.cancellation!.token, this.hasSampleTypePrefix ? '' : this.inboundCellModel);
+      if (this.direction === 'in') await dispatchSampleIn(barcode, this.cancellation!.token, this.hasSampleTypePrefix ? '' : this.inboundCellModel, this.stationCode);
       else {
-        const task = await dispatchSampleOut(barcode, this.cellCode, this.cancellation!.token, this.endStationCode);
+        const task = await dispatchSampleOut(barcode, this.cellCode, this.cancellation!.token, this.stationCode);
         if (!this.alive) return;
-        this.endStationCode = '';
         this.selectedTaskId = task.id;
         this.awaitingBarcode = task.materialBarcode;
       }
       if (!this.alive) return;
+      this.stationCode = '';
       if (this.direction === 'in') { this.awaitingBarcode = barcode; this.inboundCellModel = ''; }
       this.notice = this.operation + '任务已受理，正在读取实际进度。';
       await this.loadTasks(true);
