@@ -122,7 +122,12 @@ namespace Wcs.Jobs.JobCmds
                     if (endCell == null)
                         throw new Exception($"当前命令属于移库任务，但移库任务的终止库位{order.EndNode}不存在");
 
-                    if (startCell.Row == endCell.Row)
+                    int startRow = _stockCells.GetRackRow(startCell);
+                    int endRow = _stockCells.GetRackRow(endCell);
+                    if (startRow < 1 || endRow < 1)
+                        return new OpResultInDispatchSvc { IsOK = false, Message = "移库起止库位未对应有效货架面" };
+
+                    if (startRow == endRow)
                     {
                         bool? ret = _taskManager.UpdateDispatchTaskCachePosAsync(Owner.MyJob.TaskId, 0).GetAwaiter().GetResult();
                         if (ret != true)
@@ -134,8 +139,8 @@ namespace Wcs.Jobs.JobCmds
                     int startRowOfWms = _options.Value.WmsFirstRowNo;
                     if (startRowOfWms % 2 == 1) //密集架起始排为奇数
                     {
-                        if (((startCell.Row % 2 == 0) && (endCell.Row == startCell.Row + 1)) ||
-                            ((endCell.Row % 2 == 0) && (startCell.Row == endCell.Row + 1)))
+                        if (((startRow % 2 == 0) && (endRow == startRow + 1)) ||
+                            ((endRow % 2 == 0) && (startRow == endRow + 1)))
                         {
                             bool? ret = _taskManager.UpdateDispatchTaskCachePosAsync(Owner.MyJob.TaskId, 0).GetAwaiter().GetResult();
                             if (ret != true)
@@ -146,8 +151,8 @@ namespace Wcs.Jobs.JobCmds
                     }
                     else //密集架起始排为偶数
                     {
-                        if (((startCell.Row % 2 == 1) && (endCell.Row == startCell.Row + 1)) ||
-                            ((endCell.Row % 2 == 1) && (startCell.Row == endCell.Row + 1)))
+                        if (((startRow % 2 == 1) && (endRow == startRow + 1)) ||
+                            ((endRow % 2 == 1) && (startRow == endRow + 1)))
                         {
                             bool? ret = _taskManager.UpdateDispatchTaskCachePosAsync(Owner.MyJob.TaskId, 0).GetAwaiter().GetResult();
                             if (ret != true)

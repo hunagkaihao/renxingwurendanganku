@@ -45,12 +45,8 @@ public class CellService : WcsAppService, ICellService
         bool film = cellModel == "ML";
         // WMS 物料类型与 WCS 档案盒规格使用不同编码；物料分区按 PLC 产品号判定。
         var cells = await _cellRepository.GetListAsync(cell => cell.WarehouseId == warehouseId);
-        var positions = cells.Select(cell => new
-            {
-                Cell = cell,
-                Column = _rackLayout.GetMjjColFromWmsCellRow(cell.Row),
-                Face = _rackLayout.GetMjjZYNoFromCellRow(cell.Row)
-            })
+        var positions = cells.Select(cell => (Cell: cell, Position: StockCellResolver.GetRackPosition(cell, _rackLayout)))
+            .Select(item => (item.Cell, item.Position.Column, item.Position.Face))
             .Where(position => position.Column is >= 1 and <= 25 && position.Face is 1 or 2 &&
                 (position.Column != 1 || position.Face == 2) && (position.Column != 25 || position.Face == 1) &&
                 _rackLayout.IsMjjPosCanReach((byte)position.Column, (byte)position.Face, out _) &&
@@ -91,9 +87,16 @@ public class CellService : WcsAppService, ICellService
                 cellsDto.relativeNode).ConfigureAwait(false);
             if(cells == null)
                 return new ResponseDto(){ success = false, message = "创建失败" };
+            foreach (var cell in cells)
+                cell.SetPhysicalAddress(column, face);
+
+            var codes = cells.Select(cell => cell.CellCode).ToList();
+            var existing = await _cellRepository.GetListAsync(cell => codes.Contains(cell.CellCode)).ConfigureAwait(false);
+            if (existing.Count > 0 || codes.Distinct(StringComparer.Ordinal).Count() != codes.Count)
+                return new ResponseDto { success = false, message = "五段库位码已存在或重复" };
+
             foreach(var cell in cells)
             {
-                cell.SetPhysicalAddress(column, face);
                 await Task.Delay(1).ConfigureAwait(false);
                 await _cellRepository.InsertAsync(cell).ConfigureAwait(false);
             }

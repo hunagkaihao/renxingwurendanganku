@@ -118,7 +118,7 @@ public class JobCmdHelper : ISingletonDependency
                 return false;
             }
 
-            if (!TryGetPlcRackPosition(cell.Row, out column, out face, out failedReason))
+            if (!TryGetPlcRackPosition(cell, out column, out face, out failedReason))
                 return false;
             layer = (ushort)cell.LayerForPlc;
             sectNo = (ushort)cell.SectNoForPlc;
@@ -190,7 +190,7 @@ public class JobCmdHelper : ISingletonDependency
                 return false;
             }
 
-            if (!TryGetPlcRackPosition(cell.Row, out column, out face, out failedReason))
+            if (!TryGetPlcRackPosition(cell, out column, out face, out failedReason))
                 return false;
             layer = (ushort)cell.LayerForPlc;
             sectNo = (ushort)cell.SectNoForPlc;
@@ -262,7 +262,7 @@ public class JobCmdHelper : ISingletonDependency
                 return false;
             }
 
-            if (!TryGetPlcRackPosition(cell.Row, out column, out face, out failedReason))
+            if (!TryGetPlcRackPosition(cell, out column, out face, out failedReason))
                 return false;
             layer = (ushort)cell.LayerForPlc;
             sectNo = (ushort)cell.SectNoForPlc;
@@ -345,7 +345,7 @@ public class JobCmdHelper : ISingletonDependency
                 return false;
             }
 
-            if (!TryGetPlcRackPosition(cell.Row, out column, out face, out failedReason))
+            if (!TryGetPlcRackPosition(cell, out column, out face, out failedReason))
                 return false;
             layer = (ushort)cell.LayerForPlc;
             sectNo = (ushort)cell.SectNoForPlc;
@@ -429,7 +429,7 @@ public class JobCmdHelper : ISingletonDependency
                 return false;
             }
 
-            if (!TryGetPlcRackPosition(cell.Row, out startColumn, out startFace, out failedReason))
+            if (!TryGetPlcRackPosition(cell, out startColumn, out startFace, out failedReason))
                 return false;
 
             startRow = (ushort)cell.RowForPlc;
@@ -457,7 +457,7 @@ public class JobCmdHelper : ISingletonDependency
             endSectNo = (ushort)cell.SectNoForPlc;
             endColNoInSect = (ushort)cell.ColNoInSectForPlc;
             // DB500 未提供终点面号，DB501 盘点反馈按同一排、层反查库位。
-            if (startCell.Row != cell.Row || startRow != endRow || startLayer != endLayer)
+            if (StockCellResolver.GetRackPosition(startCell, _mjjManager) != StockCellResolver.GetRackPosition(cell, _mjjManager) || startRow != endRow || startLayer != endLayer)
             {
                 failedReason = "盘点起点和终点必须在同一面、同一层";
                 return false;
@@ -616,15 +616,14 @@ public class JobCmdHelper : ISingletonDependency
     }
 
     /// <summary>按密集架配置把业务排号转换成 DB500 的物理列和左右面。</summary>
-    private bool TryGetPlcRackPosition(int row, out ushort column, out ushort face, out string failedReason)
+    private bool TryGetPlcRackPosition(DispatchCell cell, out ushort column, out ushort face, out string failedReason)
     {
         column = 0;
         face = 0;
-        int rackColumn = _mjjManager.GetMjjColFromWmsCellRow(row);
-        int rackFace = _mjjManager.GetMjjZYNoFromCellRow(row);
+        var (rackColumn, rackFace) = StockCellResolver.GetRackPosition(cell, _mjjManager);
         if (rackColumn < 1 || rackColumn > byte.MaxValue || rackFace < 1 || rackFace > 2)
         {
-            failedReason = $"库位排号{row}无法映射到有效的密集架列和面";
+            failedReason = $"库位 {cell.CellCode} 无法映射到有效的密集架列和面";
             return false;
         }
 

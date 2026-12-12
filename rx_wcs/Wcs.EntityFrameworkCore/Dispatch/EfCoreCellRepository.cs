@@ -45,7 +45,9 @@ namespace Wms.EntityFrameworkCore.Repositories.ArchiveBoxs
         public async Task<DispatchCell> FindByWmsCellXYZAsync(int row, int col, int layer, CancellationToken cancelToken = default)
         {
             var dbSet = await GetDbSetAsync().ConfigureAwait(false);
-            var cells = await dbSet.AsNoTracking().Where(o => o.Row == row && o.Col == col && o.Layer == layer).ToListAsync(cancelToken);
+            // 该入口用于按旧测试配置中的三段坐标查找，避免把五段库位的列和节误认成旧坐标。
+            string legacyCode = FormattableString.Invariant($"{row:D2}-{col:D3}-{layer:D2}");
+            var cells = await dbSet.AsNoTracking().Where(o => o.CellCode == legacyCode).ToListAsync(cancelToken);
             if(cells.Count > 1)
                 throw new Exception($"{row}排{col}列{layer}层的库位数量不止1个，数据错误");
             if(cells.Count == 1) return cells[0];

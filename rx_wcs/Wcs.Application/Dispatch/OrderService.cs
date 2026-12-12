@@ -106,8 +106,7 @@ public class OrderService : WcsAppService, IOrderService
         {
             if (cell == null)
                 continue;
-            int column = _rackLayout.GetMjjColFromWmsCellRow(cell.Row);
-            int face = _rackLayout.GetMjjZYNoFromCellRow(cell.Row);
+            var (column, face) = StockCellResolver.GetRackPosition(cell, _rackLayout);
             if (column < 1 || column > byte.MaxValue || face is not (1 or 2) ||
                 !_rackLayout.IsMjjPosCanReach((byte)column, (byte)face, out _))
                 return $"无法确定库位 {cell.CellCode} 的 PLC 物理列面";

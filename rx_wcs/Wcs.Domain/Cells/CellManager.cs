@@ -47,7 +47,7 @@ public class CellManager : ISingletonDependency
                 o => o.Row == rowNo &&
                 o.Layer >= startLayerNo &&
                 o.Layer < startLayerNo + layerCnt).ConfigureAwait(false);
-            if (result.Count > 0)
+            if (result.Any(cell => cell.CellCode.Count(character => character == '-') == 2))
                 throw new Exception($"排为{rowNo}，起始层为{startLayerNo}，层数为{layerCnt}的仓位已经存在");
 
             Check.Positive(rowNo, nameof(rowNo));

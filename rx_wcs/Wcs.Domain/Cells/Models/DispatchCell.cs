@@ -33,12 +33,12 @@ public class DispatchCell : Entity<int>
     [Required]
     public string CellName { get; private set; } = string.Empty;
     /// <summary>
-    /// 密集架排
+    /// 五段库位的物理列号，旧三段库位的逻辑排号。
     /// </summary>
     /// <value></value>
     public int Row { get; private set; }
     /// <summary>
-    /// 密集架列
+    /// 五段库位的节号，旧三段库位的面内列号。
     /// </summary>
     /// <value></value>
     public int Col { get; private set; }
@@ -93,6 +93,8 @@ public class DispatchCell : Entity<int>
         Check.Range(face, nameof(face), 1, 2);
         CellCode = FormattableString.Invariant($"{column}-{face}-{LayerForPlc}-{SectNoForPlc}-{ColNoInSectForPlc}");
         CellName = CellCode;
+        Row = column;
+        Col = SectNoForPlc;
     }
 
     internal DispatchCell(
