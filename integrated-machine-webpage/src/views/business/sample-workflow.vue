@@ -62,13 +62,20 @@
               </option>
             </select>
           </label>
+          <label v-if="direction === 'in'">货架库位（选填）
+            <input id="sample-in-cell" ref="inboundCellCode" v-model="inboundCellCode" list="sample-in-cells" autocomplete="off"
+              :disabled="submitting || wmsOnly" @click.stop="keyboardField = 'inboundCellCode'" placeholder="留空自动分配，例如 1-2-1-1-1" />
+            <datalist id="sample-in-cells">
+              <option v-for="cell in availableRackOptions" :key="cell.id" :value="cell.cellCode" />
+            </datalist>
+          </label>
           <button type="submit" data-testid="submit-sample" :disabled="submitting || wmsOnly || !tasksFresh">
             {{ submitting ? '正在提交…' : (direction === 'in' ? '确认留样' : '下发取样任务') }}
           </button>
         </form>
-        <TerminalKeyboard v-if="keyboardField === 'barcode' || keyboardField === 'cellCode'"
+        <TerminalKeyboard v-if="keyboardField && keyboardField !== 'inventoryFilter'"
           :disabled="submitting || wmsOnly" @click.native.stop @type-key="typeKey" />
-        <p class="workflow-hint">{{ direction === 'in' ? '柜门留空时自动分配，货架库位由系统分配。首次使用无 ML 或 LL 前缀的条码时请选择留样类型。' : '物料条码与库位至少填写一个；同时填写时必须对应同一实物。' }}</p>
+        <p class="workflow-hint">{{ direction === 'in' ? '柜门和货架库位留空时自动分配。首次使用无 ML 或 LL 前缀的条码时请选择留样类型。' : '物料条码与库位至少填写一个；同时填写时必须对应同一实物。' }}</p>
         <p v-if="actionError" class="workflow-error" role="alert" data-testid="action-error">{{ actionError }}</p>
         <p v-if="notice" class="workflow-notice" role="status">{{ notice }}</p>
       </section>
@@ -143,7 +150,7 @@ import TerminalKeyboard from '../client/terminal-keyboard.vue';
 import { typeTerminalKey } from '../../lib/terminal-keyboard';
 import { isTerminalAdmin } from '../../lib/terminal-registration';
 import { SampleDirection, SampleTask, SampleCell, sampleBarcode, sampleTaskMatches, sampleTaskEnded,
-  sampleTaskStep, sampleTaskLabel, readSampleTasks, readSampleTaskHistory, readSampleStations, readSampleInventory,
+  sampleTaskStep, sampleTaskLabel, readSampleTasks, readSampleTaskHistory, readSampleLocations, readSampleInventory,
   dispatchSampleIn, dispatchSampleOut, authorizeSampleDoor, sampleWorkflowError, readRetentionRefreshInterval, readSamplingRefreshInterval,
   SampleReservation, createSampleReservation, sampleWindowRows } from '../../lib/sample-workflow';
 
@@ -173,9 +180,13 @@ export default class SampleWorkflow extends AbpBase {
   /** 可选出库库位编码，与条码同时填写时由服务端核对。 */
   cellCode = '';
   /** 点按的输入框，用于决定键盘显示位置及写入目标；空值表示已收起。 */
-  keyboardField: 'barcode' | 'cellCode' | 'inventoryFilter' | null = null;
+  keyboardField: 'barcode' | 'cellCode' | 'inboundCellCode' | 'inventoryFilter' | null = null;
   /** 指定的实体柜门编码，留样为起点，取样为终点；留空时自动分配。 */
   stationCode = '';
+  /** 可选入库目标，留空时沿用自动分配。 */
+  inboundCellCode = '';
+  /** 从 WMS 读取的空闲货架库位快照。 */
+  rackCells: SampleCell[] = [];
   /** 当前方向的任务，包含近期已完成任务供核对。 */
   tasks: SampleTask[] = [];
   /** 选中 WMS 任务主键，不与设备编号混用。 */
@@ -281,6 +292,14 @@ export default class SampleWorkflow extends AbpBase {
     return this.stationWindowRows.reduce((windows, row) => windows.concat(row.left, row.right),
       [] as ReturnType<typeof sampleWindowRows>[number]['left']).filter(window => window.station !== null);
   }
+  /** 按输入关键字和已识别规格提示库位，限制单次展示数量以便触屏查找。 */
+  get availableRackOptions() {
+    const prefix = /^(ML|LL)/i.exec(sampleBarcode(this.barcode));
+    const model = prefix ? prefix[0].toUpperCase() : this.inboundCellModel;
+    const filter = this.inboundCellCode.trim();
+    return this.rackCells.filter(cell => (!model || cell.cellModel === model) &&
+      cell.cellCode.indexOf(filter) >= 0).slice(0, 50);
+  }
   /** 额外或无法分类的柜门保留查看入口，避免布局调整隐藏真实活动任务。 */
   get otherStations() {
     const mapped = new Set(this.stationWindowRows.reduce((codes: string[], row) =>
@@ -338,8 +357,8 @@ export default class SampleWorkflow extends AbpBase {
   /** 读取实际柜门清单，失败不会退回硬编码设备编号。 */
   async loadStations() {
     try {
-      const stations = await readSampleStations(this.cancellation!.token);
-      if (this.alive) { this.stations = stations; this.stationError = ''; }
+      const { stations, rackCells } = await readSampleLocations(this.cancellation!.token);
+      if (this.alive) { this.stations = stations; this.rackCells = rackCells; this.stationError = ''; }
     } catch (error) { if (this.alive && !axios.isCancel(error)) this.stationError = sampleWorkflowError(error); }
   }
   /** 每次查询完成后再安排下一次，保持单次任务轮询。 */
@@ -391,6 +410,7 @@ export default class SampleWorkflow extends AbpBase {
     this.barcode = this.selectedTask.materialBarcode;
     this.inboundCellModel = '';
     this.stationCode = '';
+    this.inboundCellCode = '';
     await this.submit();
   }
   /** 只发送一次业务写请求，成功后查询真实任务；失败时不推进阶段。 */
@@ -402,7 +422,8 @@ export default class SampleWorkflow extends AbpBase {
       const duplicate = this.tasks.find(task => !sampleTaskEnded(task) && task.taskStatusString !== 'WaitingExecute' &&
         (barcode ? task.materialBarcode === barcode : this.direction === 'out' && task.startCellCode === this.cellCode.trim()));
       if (duplicate) { this.selectedTaskId = duplicate.id; throw new Error('该样品已有执行中的任务，请查看进度，勿重复下发。'); }
-      if (this.direction === 'in') await dispatchSampleIn(barcode, this.cancellation!.token, this.hasSampleTypePrefix ? '' : this.inboundCellModel, this.stationCode);
+      if (this.direction === 'in') await dispatchSampleIn(barcode, this.cancellation!.token, this.hasSampleTypePrefix ? '' : this.inboundCellModel,
+        this.stationCode, this.inboundCellCode);
       else {
         const task = await dispatchSampleOut(barcode, this.cellCode, this.cancellation!.token, this.stationCode);
         if (!this.alive) return;
@@ -411,7 +432,7 @@ export default class SampleWorkflow extends AbpBase {
       }
       if (!this.alive) return;
       this.stationCode = '';
-      if (this.direction === 'in') { this.awaitingBarcode = barcode; this.inboundCellModel = ''; }
+      if (this.direction === 'in') { this.awaitingBarcode = barcode; this.inboundCellModel = ''; this.inboundCellCode = ''; }
       this.notice = this.operation + '任务已受理，正在读取实际进度。';
       await this.loadTasks(true);
       if (this.direction === 'out' && this.alive) await this.loadInventory();

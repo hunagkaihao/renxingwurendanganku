@@ -498,13 +498,15 @@ namespace WarehouseManagement.StockTasks
         /// <param name="materialBoxBarcode">完整实物条码。</param>
         /// <param name="cellModel">新条码无法自动识别时指定 ML（膜料）或 LL（粒料）。</param>
         /// <param name="startStationCode">可选留样柜门编码；留空时按现有流程分配或使用预约柜门。</param>
+        /// <param name="endCellCode">可选目标货架库位；留空时沿用预约或自动分配。</param>
         /// <returns>WCS 确认建单和开门授权后返回 true。</returns>
         [Authorize]
         [UnitOfWork]
-        public async Task<bool> ScanAndDispatchToWCS(string materialBoxBarcode, string cellModel = null, string startStationCode = null)
+        public async Task<bool> ScanAndDispatchToWCS(string materialBoxBarcode, string cellModel = null, string startStationCode = null, string endCellCode = null)
         {
             var barcode = materialBoxBarcode?.Trim();
             var stationCode = startStationCode?.Trim();
+            var targetCode = endCellCode?.Trim();
             if (string.IsNullOrEmpty(barcode))
                 throw new UserFriendlyException("请扫描或输入完整物料条码");
             if (!_wcsApiManager.WCSEnable && !_wcsApiManager.WCSSimulation)
@@ -523,13 +525,23 @@ namespace WarehouseManagement.StockTasks
                     .FirstOrDefault();
                 if (task == null)
                 {
-                    task = await CreateScannedStockInAsync(barcode, cellModel, box, stationCode);
+                    task = await CreateScannedStockInAsync(barcode, cellModel, box, stationCode, targetCode);
                 }
-                else if (!string.IsNullOrEmpty(stationCode))
+                else
                 {
-                    var reservedStation = task.StartCellId > 0 ? await _cellManager.GetByIdAsync(task.StartCellId) : null;
-                    if (!string.Equals(reservedStation?.CellCode, stationCode, StringComparison.Ordinal))
-                        throw new UserFriendlyException("该条码已有入库预约，请使用预约柜门或选自动分配");
+                    if (!string.IsNullOrEmpty(stationCode))
+                    {
+                        var reservedStation = task.StartCellId > 0 ? await _cellManager.GetByIdAsync(task.StartCellId) : null;
+                        if (!string.Equals(reservedStation?.CellCode, stationCode, StringComparison.Ordinal))
+                            throw new UserFriendlyException("该条码已有入库预约，请使用预约柜门或选自动分配");
+                    }
+                    if (!string.IsNullOrEmpty(targetCode))
+                    {
+                        // 主键比较兼容同一库位的规范码和旧码；已有预约不能改派。
+                        var selected = await _cellManager.FindStockCellByCodeAsync(targetCode);
+                        if (selected == null || selected.Id != task.EndCellId)
+                            throw new UserFriendlyException("所选库位与入库预约不一致，请使用预约库位或留空");
+                    }
                 }
                 order = await _stockTaskManagement.PrepareWcsStockOrderAsync(task.Id);
                 await unitOfWork.CompleteAsync();
@@ -545,7 +557,7 @@ namespace WarehouseManagement.StockTasks
         }
 
         /// <summary>无预约时按实物类型选位并建单，首次扫码只登记实物容器。</summary>
-        private async Task<StockTask> CreateScannedStockInAsync(string barcode, string requestedModel, MaterialBox box, string stationCode)
+        private async Task<StockTask> CreateScannedStockInAsync(string barcode, string requestedModel, MaterialBox box, string stationCode, string targetCode)
         {
             var selectedModel = requestedModel?.Trim().ToUpperInvariant();
             if (!string.IsNullOrEmpty(selectedModel) && !CellManager.UsesRackStorageOrder(selectedModel))
@@ -568,7 +580,9 @@ namespace WarehouseManagement.StockTasks
             if (station == null || station.CellType != CellType.Station)
                 throw new UserFriendlyException(box?.CellId > 0 ? "物料已绑定到库位，无法重复入库" : "没有匹配留样类型的空闲柜门");
 
-            var target = await _cellManager.GetEmptyCell(1, model, forStorage: true);
+            var target = string.IsNullOrEmpty(targetCode)
+                ? await _cellManager.GetEmptyCell(1, model, forStorage: true)
+                : await FindScannedStockInTargetAsync(targetCode, model);
             if (target == null)
                 throw new UserFriendlyException("没有匹配留样类型的空闲货架库位");
 
@@ -583,6 +597,20 @@ namespace WarehouseManagement.StockTasks
             task.EndCellId = target.Id;
             task.EndCellCode = target.CellCode;
             return await _stockTaskRepository.UpdateAsync(task, true);
+        }
+
+        /// <summary>校验手选库位属于本仓库、与样品同规格且空闲，任务提交前还会复核点位冲突。</summary>
+        private async Task<Cell> FindScannedStockInTargetAsync(string cellCode, string model)
+        {
+            var cell = await _cellManager.FindStockCellByCodeAsync(cellCode);
+            if (cell == null || cell.CellType != CellType.Cell || cell.WarehouseId != 1)
+                throw new UserFriendlyException("所选货架库位不存在或不属于当前仓库");
+            if (!string.Equals(cell.CellModel?.Trim(), model, StringComparison.Ordinal))
+                throw new UserFriendlyException("所选货架库位规格与样品类型不一致");
+            if (cell.RunStatus != CellRunStatus.Enable || cell.CellStatus != CellStatus.Nohave ||
+                !string.IsNullOrWhiteSpace(cell.MaterialCode))
+                throw new UserFriendlyException("所选货架库位已占用或不可用，请选择其他库位");
+            return cell;
         }
 
         /// <summary>按实体门号校验指定柜门，点位的任务占用在同一事务内下发前复核。</summary>

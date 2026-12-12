@@ -12,6 +12,8 @@ namespace WarehouseManagement.Cells.Dto
         public string CellName { get; set; }
         public string CellType { get; set; }
         public string CellModel { get; set; }
+        /// <summary>点位所属仓库的主键。</summary>
+        public int WarehouseId { get; set; }
         public string MaterialCode { get; set; }
         /// <summary>
         /// 库存查询返回的在库实物条码，用于区分同种物料的不同实物。

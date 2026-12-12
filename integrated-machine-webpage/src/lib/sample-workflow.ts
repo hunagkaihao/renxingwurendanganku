@@ -38,6 +38,10 @@ export interface SampleCell {
     materialCode: string;
     /** Enable 才可用于业务分配。 */
     runStatus: string;
+    /** 用于筛选空闲货架的库位状态。 */
+    cellStatus: string;
+    /** 所属仓库主键。 */
+    warehouseId: number;
 }
 
 /** 实体窗口的台面编号和 WMS 柜门记录。未配置的门保留原槽位。 */
@@ -174,11 +178,16 @@ export async function readSampleTaskHistory(barcode: string, cancelToken?: Cance
     return response.data.items.map(sampleTask).filter(task => task.materialBarcode === sampleBarcode(barcode));
 }
 
-/** 读取真实柜门清单，不从界面编号推算设备编码。 */
-export async function readSampleStations(cancelToken?: CancelToken): Promise<SampleCell[]> {
+/** 一次读取实际柜门和用于留样选择的空闲货架库位。 */
+export async function readSampleLocations(cancelToken?: CancelToken): Promise<{ stations: SampleCell[], rackCells: SampleCell[] }> {
     const response = await Ajax.post('/api/Cells/all', {}, requestConfig(cancelToken));
-    if (!response.data || !Array.isArray(response.data.items)) throw new Error('柜门清单响应格式不正确。');
-    return response.data.items.filter((cell: SampleCell) => cell.cellType === 'Station');
+    if (!response.data || !Array.isArray(response.data.items)) throw new Error('柜门和库位清单响应格式不正确。');
+    const cells: SampleCell[] = response.data.items;
+    return {
+        stations: cells.filter(cell => cell.cellType === 'Station'),
+        rackCells: cells.filter(cell => cell.cellType === 'Cell' && cell.warehouseId === 1 &&
+            cell.runStatus === 'Enable' && cell.cellStatus === 'Nohave' && !sampleBarcode(cell.materialCode))
+    };
 }
 
 /** 按库位编码、库位名称或实物条码关键字分页读取在库样品。 */
@@ -218,12 +227,14 @@ export async function createSampleReservation(input: SampleReservation, cancelTo
     return sampleTask(response.data);
 }
 
-/** 扫码留样；可选择物料类型及起始柜门，柜门留空时由 WMS 分配。 */
-export async function dispatchSampleIn(barcode: string, cancelToken?: CancelToken, cellModel?: 'ML' | 'LL' | '', startStationCode?: string): Promise<void> {
+/** 扫码留样；可指定柜门和目标货架库位，留空时由 WMS 分配。 */
+export async function dispatchSampleIn(barcode: string, cancelToken?: CancelToken, cellModel?: 'ML' | 'LL' | '', startStationCode?: string, endCellCode?: string): Promise<void> {
     const code = sampleBarcode(barcode);
     if (!code) throw new Error('请扫描或输入完整物料条码。');
+    const target = (endCellCode || '').trim();
     const query = 'materialBoxBarcode=' + encodeURIComponent(code) + (cellModel ? '&cellModel=' + cellModel : '') +
-        (startStationCode ? '&startStationCode=' + encodeURIComponent(startStationCode) : '');
+        (startStationCode ? '&startStationCode=' + encodeURIComponent(startStationCode) : '') +
+        (target ? '&endCellCode=' + encodeURIComponent(target) : '');
     const response = await Ajax.post('/api/StockTasks/scanAndDispatchToWCS?' + query, {}, requestConfig(cancelToken));
     if (response.data !== true) throw new Error('留样下发未确认成功，请刷新任务后核对。');
 }
