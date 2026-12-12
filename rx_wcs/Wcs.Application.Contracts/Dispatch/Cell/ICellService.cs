@@ -9,6 +9,6 @@ public interface ICellService : IApplicationService
 
     public Task<ResponseDto> CellsAllClearAsync();
 
-    /// <summary>按密集架物理顺序返回指定仓库、物料规格可存放的 WMS 库位码。</summary>
+    /// <summary>按存放优先级返回指定仓库和物料规格的五段物理库位码，格式为列-面-层-节-位。</summary>
     Task<string[]> GetRackStorageOrderAsync(int warehouseId, string cellModel);
 }

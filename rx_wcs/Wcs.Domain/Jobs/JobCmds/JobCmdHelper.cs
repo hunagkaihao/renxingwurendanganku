@@ -25,7 +25,6 @@ public class JobCmdHelper : ISingletonDependency
     private readonly IOptions<ConfigOptions> _options;
     private readonly OrderManager _orderManager;
     private readonly TaskManager _taskManager;
-    private readonly ICellRepository _cellRepository;
     private readonly StockCellResolver _stockCells;
     private readonly IDahSpecsRepository _dahSpecsRepository;
     private readonly CacheManager _cacheManager;
@@ -36,7 +35,6 @@ public class JobCmdHelper : ISingletonDependency
         IOptions<ConfigOptions> options,
         OrderManager orderManager,
         TaskManager taskManager,
-        ICellRepository cellRepository,
         IDahSpecsRepository dahSpecsRepository,
         CacheManager cacheManager,
         NodeManager nodeManager,
@@ -46,7 +44,6 @@ public class JobCmdHelper : ISingletonDependency
         _options = options;
         _orderManager = orderManager;
         _taskManager = taskManager;
-        _cellRepository = cellRepository;
         _dahSpecsRepository = dahSpecsRepository;
         _cacheManager = cacheManager;
         _nodeManager = nodeManager;
@@ -417,38 +414,14 @@ public class JobCmdHelper : ISingletonDependency
             string startNodeCode = task.StartNode;  //盘点任务，起始设备为库位
             string endNodeCode = task.EndNode;      //盘点任务，终止设备为库位
 
-            string[] sections = startNodeCode.Split("-");
-            if (sections.Length != 3)
-            {
-                failedReason = $"盘点任务的起点设备为库位，设备码格式应为zz-xx-yy，但该任务起点设备为{startNodeCode}，格式错误";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[0], out ushort sr))
-            {
-                failedReason = $"盘点任务起点库位为{startNodeCode}，参数排{sections[0]}无法转换成整数";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[1], out ushort sc))
-            {
-                failedReason = $"盘点任务起点库位为{startNodeCode}，参数列{sections[1]}无法转换成整数";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[2], out ushort sl))
-            {
-                failedReason = $"盘点任务起点库位为{startNodeCode}，参数层{sections[2]}无法转换成整数";
-                return false;
-            }
-
-            DispatchCell cell = _cellRepository.FindByWmsCellXYZAsync(sr, sc, sl).Result;
+            DispatchCell cell = _stockCells.FindAsync(startNodeCode).GetAwaiter().GetResult();
             if (cell == null)
             {
                 failedReason = $"盘点任务{taskId}的起点库位为{startNodeCode}，但此库位未定义";
                 return false;
             }
 
+            var startCell = cell;
             DahSpecs specs = _dahSpecsRepository.FindBySpecsCodeAsync(cell.CellSpecs).Result;
             if (specs == null)
             {
@@ -465,32 +438,7 @@ public class JobCmdHelper : ISingletonDependency
             startColNoInSect = (ushort)cell.ColNoInSectForPlc;
             startCellSpecsVal = Db500GantryCommand.ProductNumberForRack(startColumn, startFace);
 
-            sections = endNodeCode.Split("-");
-            if (sections.Length != 3)
-            {
-                failedReason = $"盘点任务的终点设备为库位，设备码格式应为zz-xx-yy，但该任务终点设备为{endNodeCode}，格式错误";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[0], out ushort er))
-            {
-                failedReason = $"盘点任务终点库位为{endNodeCode}，参数排{sections[0]}无法转换成整数";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[1], out ushort ec))
-            {
-                failedReason = $"盘点任务终点库位为{endNodeCode}，参数列{sections[1]}无法转换成整数";
-                return false;
-            }
-
-            if (!ushort.TryParse(sections[2], out ushort el))
-            {
-                failedReason = $"盘点任务终点库位为{endNodeCode}，参数层{sections[2]}无法转换成整数";
-                return false;
-            }
-
-            cell = _cellRepository.FindByWmsCellXYZAsync(er, ec, el).Result;
+            cell = _stockCells.FindAsync(endNodeCode).GetAwaiter().GetResult();
             if (cell == null)
             {
                 failedReason = $"盘点任务{taskId}的终点库位为{endNodeCode}，但此库位未定义";
@@ -509,7 +457,7 @@ public class JobCmdHelper : ISingletonDependency
             endSectNo = (ushort)cell.SectNoForPlc;
             endColNoInSect = (ushort)cell.ColNoInSectForPlc;
             // DB500 未提供终点面号，DB501 盘点反馈按同一排、层反查库位。
-            if (sr != er || sl != el || startRow != endRow || startLayer != endLayer)
+            if (startCell.Row != cell.Row || startRow != endRow || startLayer != endLayer)
             {
                 failedReason = "盘点起点和终点必须在同一面、同一层";
                 return false;

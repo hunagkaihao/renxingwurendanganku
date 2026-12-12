@@ -1,3 +1,4 @@
+using System;
 using System.ComponentModel.DataAnnotations;
 using Volo.Abp;
 using Volo.Abp.Domain.Entities;
@@ -83,6 +84,15 @@ public class DispatchCell : Entity<int>
     private DispatchCell()
     {
 
+    }
+
+    /// <summary>用密集架物理列面和本记录的 PLC 层、节、位生成库位编码及名称。</summary>
+    public void SetPhysicalAddress(int column, int face)
+    {
+        Check.Range(column, nameof(column), 1, byte.MaxValue);
+        Check.Range(face, nameof(face), 1, 2);
+        CellCode = FormattableString.Invariant($"{column}-{face}-{LayerForPlc}-{SectNoForPlc}-{ColNoInSectForPlc}");
+        CellName = CellCode;
     }
 
     internal DispatchCell(

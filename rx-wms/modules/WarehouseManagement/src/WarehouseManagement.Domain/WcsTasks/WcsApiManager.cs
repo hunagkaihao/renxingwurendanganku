@@ -63,7 +63,7 @@ namespace WarehouseManagement.WcsTasks
             return (code, null);
         }
 
-        /// <summary>把五段码转换为 WCS 盘点和自动选位仍使用的三段码。</summary>
+        /// <summary>把五段码转换为 WCS 盘点使用的三段码。</summary>
         public string GetWcsCheckCellCode(string code)
         {
             if (!TryParsePhysicalStockCell(code, out var physical))
@@ -183,8 +183,8 @@ namespace WarehouseManagement.WcsTasks
                 {
                     OrderCode = segment.OrderCode,
                     QueryCode = queryCode,
-                    StartCellCode = GetWcsCheckCellCode(startCellCode),
-                    EndCellCode = GetWcsCheckCellCode(endCellCode),
+                    StartCellCode = ResolveWcsStockCell(startCellCode).Code,
+                    EndCellCode = ResolveWcsStockCell(endCellCode).Code,
                     Priority = checkOrderCreate.Priority
                 };
 

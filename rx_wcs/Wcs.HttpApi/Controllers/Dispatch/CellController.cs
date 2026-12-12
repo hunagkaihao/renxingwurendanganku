@@ -29,7 +29,7 @@ public class CellController : WcsController, ICellService
         return await _cellService.CellSeedsAsync(cellsDto).ConfigureAwait(false);
     }
 
-    /// <summary>供 WMS 预约入库时查询膜料或粒料的货架库位顺序。</summary>
+    /// <summary>返回按入库优先级排列的膜料或粒料货架库位码，格式为列-面-层-节-位。</summary>
     [HttpGet("rackStorageOrder")]
     public Task<string[]> GetRackStorageOrderAsync(int warehouseId, string cellModel)
     {

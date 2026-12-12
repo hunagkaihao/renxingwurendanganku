@@ -36,7 +36,7 @@ public class CellService : WcsAppService, ICellService
     /// <summary>膜料从 1 列右面正排，粒料从 25 列左面反排；每面按 PLC 层、节、位升序。</summary>
     /// <param name="warehouseId">WCS 库位所属仓库。</param>
     /// <param name="cellModel">WMS 物料类型，ML 为膜料，LL 为粒料。</param>
-    /// <returns>按存放优先级排列的三段 WMS 库位码。</returns>
+    /// <returns>按存放优先级排列的五段物理库位码，格式为列-面-层-节-位。</returns>
     public async Task<string[]> GetRackStorageOrderAsync(int warehouseId, string cellModel)
     {
         if (cellModel is not ("ML" or "LL"))
@@ -62,13 +62,20 @@ public class CellService : WcsAppService, ICellService
         return ordered.ThenBy(position => position.Cell.LayerForPlc)
             .ThenBy(position => position.Cell.SectNoForPlc)
             .ThenBy(position => position.Cell.ColNoInSectForPlc)
-            .Select(position => position.Cell.CellCode).ToArray();
+            .Select(position => FormattableString.Invariant(
+                $"{position.Column}-{position.Face}-{position.Cell.LayerForPlc}-{position.Cell.SectNoForPlc}-{position.Cell.ColNoInSectForPlc}"))
+            .ToArray();
     }
 
     public async Task<ResponseDto> CellSeedsAsync(AddCellsDto cellsDto)
     {
         try
         {
+            int column = _rackLayout.GetMjjColFromWmsCellRow(cellsDto.rowNo);
+            int face = _rackLayout.GetMjjZYNoFromCellRow(cellsDto.rowNo);
+            if (column < 1 || face < 1 || !_rackLayout.IsMjjPosCanReach((byte)column, (byte)face, out _))
+                return new ResponseDto { success = false, message = "库位排号未对应可达的密集架列面" };
+
             List<DispatchCell> cells = await _cellManager.CreateCells(
                 cellsDto.rowNo, 
                 cellsDto.colCnt, 
@@ -86,6 +93,7 @@ public class CellService : WcsAppService, ICellService
                 return new ResponseDto(){ success = false, message = "创建失败" };
             foreach(var cell in cells)
             {
+                cell.SetPhysicalAddress(column, face);
                 await Task.Delay(1).ConfigureAwait(false);
                 await _cellRepository.InsertAsync(cell).ConfigureAwait(false);
             }

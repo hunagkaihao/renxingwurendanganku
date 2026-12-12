@@ -26,7 +26,6 @@ public class OrderService : WcsAppService, IOrderService
 {
     private readonly DoorConfiguration _doorCodes;
     private readonly OrderManager _orderManager;
-    private readonly ICellRepository _cellRepository;
     private readonly StockCellResolver _stockCells;
     private readonly MjjManager _rackLayout;
     private readonly NodeManager _nodeManager;
@@ -74,7 +73,6 @@ public class OrderService : WcsAppService, IOrderService
     public OrderService(
         ILogger<OrderService> logger,
         OrderManager orderManager,
-        ICellRepository cellRepository,
         NodeManager nodeManager,
         NotifierManager notifierManager,
         IDahSpecsRepository dahSpecsRepository,
@@ -87,7 +85,6 @@ public class OrderService : WcsAppService, IOrderService
         _logger = logger;
         _doorCodes = doorCodes;
         _orderManager = orderManager;
-        _cellRepository = cellRepository;
         _stockCells = stockCells;
         _rackLayout = rackLayout;
         _nodeManager = nodeManager;
@@ -372,12 +369,12 @@ public class OrderService : WcsAppService, IOrderService
     {
         try
         {
-            DispatchCell cell = await _cellRepository.FindByCellCodeAsync(para.startCellCode).ConfigureAwait(false);
+            DispatchCell cell = await _stockCells.FindAsync(para.startCellCode).ConfigureAwait(false);
             if (cell == null)
                 return new AddChkOrderResultDto()
                     { success = false, message = $"盘点起始库位{para.startCellCode}不存在", queryCode = string.Empty };
 
-            cell = await _cellRepository.FindByCellCodeAsync(para.endCellCode).ConfigureAwait(false);
+            cell = await _stockCells.FindAsync(para.endCellCode).ConfigureAwait(false);
             if (cell == null)
                 return new AddChkOrderResultDto()
                     { success = false, message = $"盘点终止库位{para.endCellCode}不存在", queryCode = string.Empty };
@@ -404,12 +401,12 @@ public class OrderService : WcsAppService, IOrderService
     {
         try
         {
-            DispatchCell cell = await _cellRepository.FindByCellCodeAsync(para.startCellCode).ConfigureAwait(false);
+            DispatchCell cell = await _stockCells.FindAsync(para.startCellCode).ConfigureAwait(false);
             if (cell == null)
                 return new AddChkOrderResultDto()
                     { success = false, message = $"盘点起始库位{para.startCellCode}不存在", queryCode = string.Empty };
 
-            cell = await _cellRepository.FindByCellCodeAsync(para.endCellCode).ConfigureAwait(false);
+            cell = await _stockCells.FindAsync(para.endCellCode).ConfigureAwait(false);
             if (cell == null)
                 return new AddChkOrderResultDto()
                     { success = false, message = $"盘点终止库位{para.endCellCode}不存在", queryCode = string.Empty };

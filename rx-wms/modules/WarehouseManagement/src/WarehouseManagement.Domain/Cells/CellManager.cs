@@ -164,7 +164,7 @@ namespace WarehouseManagement.Cells
             return mappedCode == code ? null : await _cellRepository.FindByCodeAsync(mappedCode);
         }
 
-        /// <summary>验证新五段码是否具有供 WCS 自动选位和盘点使用的原三段库位码。</summary>
+        /// <summary>验证新五段码是否具有供 WCS 盘点使用的原三段库位码。</summary>
         private string GetLegacyCodeForNewCell(string code, string cellType)
         {
             if (cellType != nameof(CellType.Cell) || !Cell.TryNormalizePhysicalCellCode(code, out var physicalCode))
@@ -628,12 +628,13 @@ namespace WarehouseManagement.Cells
             if (forStorage && UsesRackStorageOrder(cellModel))
             {
                 var candidates = cellList.Where(cell => string.IsNullOrWhiteSpace(cell.MaterialCode))
-                    .ToDictionary(cell => _wcsApiManager.GetWcsCheckCellCode(cell.CellCode), StringComparer.Ordinal);
+                    .ToDictionary(cell => _wcsApiManager.ResolveWcsStockCell(cell.CellCode).Code, StringComparer.Ordinal);
                 if (candidates.Count == 0)
                     return null;
 
                 var orderedCodes = await _wcsApiManager.GetRackStorageOrderAsync(warehouseId, cellModel);
-                return orderedCodes.Select(code => candidates.GetValueOrDefault(code)).FirstOrDefault(cell => cell != null);
+                return orderedCodes.Select(code => candidates.GetValueOrDefault(_wcsApiManager.ResolveWcsStockCell(code).Code))
+                    .FirstOrDefault(cell => cell != null);
             }
 
             // 其他分配场景继续使用可配置的排、列、层方向。
