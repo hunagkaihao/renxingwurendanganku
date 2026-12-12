@@ -30,17 +30,7 @@
                 <Icon type="ios-keypad-outline" /> {{ keyboardOpen ? '收起键盘' : '打开键盘' }}
               </button>
             </div>
-            <div v-show="keyboardOpen" id="terminal-keyboard" class="sample-login-keys" role="group" aria-label="屏幕键盘" @mousedown.prevent>
-              <div v-for="row in keyboardRows" :key="row" class="sample-login-key-row">
-                <button v-for="key in row.split('')" :key="key" type="button" :disabled="submitting" @click="typeKey(key)">{{ key }}</button>
-              </div>
-              <div class="sample-login-key-actions">
-                <button type="button" :disabled="submitting || keyboardSymbols" :aria-pressed="keyboardUppercase" @click="keyboardUppercase = !keyboardUppercase">大写</button>
-                <button type="button" :disabled="submitting" :aria-pressed="keyboardSymbols" @click="keyboardSymbols = !keyboardSymbols">符号</button>
-                <button type="button" :disabled="submitting" @click="typeKey(' ')">空格</button>
-                <button type="button" :disabled="submitting" @click="typeKey()">退格</button>
-              </div>
-            </div>
+            <TerminalKeyboard v-if="keyboardOpen" id="terminal-keyboard" :disabled="submitting" @type-key="typeKey" />
             <button type="submit" class="sample-login-submit" :disabled="submitting || !destination">
               {{ submitting ? '正在登录…' : '登录并继续' }}
             </button>
@@ -97,11 +87,13 @@ import Cookies from 'js-cookie';
 import AbpBase from '../../lib/abpbase';
 import Util from '../../lib/util';
 import AppConsts from '../../lib/appconst';
+import TerminalKeyboard from './terminal-keyboard.vue';
+import { typeTerminalKey } from '../../lib/terminal-keyboard';
 import { passwordLogin, biometricLogin, sampleDestinations, terminalLoginError } from '../../lib/terminal-auth';
 import { CameraPermissionState, readCameraPermissionState, inspectExternalCameras, authorizeCameraDevices, selectExternalCamera, externalCameraConstraints, terminalCameraError } from '../../lib/terminal-camera';
 import { isTerminalAdmin, checkRegistrationAccess, registrationError } from '../../lib/terminal-registration';
 
-@Component
+@Component({ components: { TerminalKeyboard } })
 export default class TerminalLogin extends AbpBase {
   /** 三种互相独立的身份验证入口。 */
   methods = [
@@ -137,10 +129,8 @@ export default class TerminalLogin extends AbpBase {
   cameraPermissionState: CameraPermissionState = 'unknown';
   /** 屏幕键盘输入到最近聚焦的账号或密码框。 */
   activeInput: 'account' | 'password' = 'account';
-  /** 屏幕键盘是否展开，以及当前的大写和符号状态。 */
+  /** 是否展开屏幕键盘。 */
   keyboardOpen = false;
-  keyboardUppercase = false;
-  keyboardSymbols = false;
   /** 本页面持有的摄像头流，切换方式或离开页面时释放。 */
   private stream: MediaStream | null = null;
   /** 取消当前 HTTP 登录请求。 */
@@ -165,16 +155,6 @@ export default class TerminalLogin extends AbpBase {
     return this.destination.indexOf('stockout') === 0 ? '取样' : '留样';
   }
 
-  /** 布局覆盖可打印的 ASCII 字母、数字和符号，空格由单独按键输入。 */
-  get keyboardRows(): string[] {
-    const digits = '1234567890';
-    if (this.keyboardSymbols) {
-      return [digits, '!@#$%^&*()', '-_=+[]{}\\|', ';:\'",.<>/?', '`~'];
-    }
-    const letters = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
-    return [digits, ...letters.map(row => this.keyboardUppercase ? row.toUpperCase() : row)];
-  }
-
   /** 开始新的终端身份验证，不复用上一人的登录身份。 */
   created() {
     this.resetCredentials();
@@ -190,8 +170,6 @@ export default class TerminalLogin extends AbpBase {
     this.credentialsEditable = { account: false, password: false };
     this.activeInput = 'account';
     this.closeKeyboard();
-    this.keyboardUppercase = false;
-    this.keyboardSymbols = false;
   }
 
   /** 用户点击或使用屏幕键盘聚焦后开放对应输入框，不读取浏览器或本地存储中的凭据。 */
@@ -359,15 +337,7 @@ export default class TerminalLogin extends AbpBase {
   /** 在光标处输入或替换选区，无字符参数时执行退格。 */
   typeKey(key?: string) {
     if (this.submitting || !this.keyboardOpen) return;
-    const field = this.activeInput;
-    const input = this.$refs[field] as HTMLInputElement;
-    const end = input.selectionEnd === null ? input.value.length : input.selectionEnd;
-    let start = input.selectionStart === null ? end : input.selectionStart;
-    if (key === undefined && start === end) {
-      start = Array.from(input.value.slice(0, start)).slice(0, -1).join('').length;
-    }
-    input.setRangeText(key || '', start, end, 'end');
-    this[field] = input.value;
+    typeTerminalKey(this.$refs[this.activeInput] as HTMLInputElement, key);
   }
 
   /** 拍摄当前预览帧，只在内存中编码，不保存照片。 */
