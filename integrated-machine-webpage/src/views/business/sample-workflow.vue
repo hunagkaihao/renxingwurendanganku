@@ -1,5 +1,5 @@
 <template>
-  <div class="sample-retention-page sample-workflow">
+  <div class="sample-retention-page sample-workflow" @click="closeKeyboard" @keydown.esc="closeKeyboard">
     <header class="workflow-header">
       <h1>{{ operation }}</h1>
       <div><span>{{ userName }}</span><button type="button" @click="returnHome">返回首页</button></div>
@@ -40,7 +40,7 @@
         <form class="workflow-form" @submit.prevent="submit">
           <label>完整物料条码
             <input id="sample-barcode" ref="barcode" v-model="barcode" autocomplete="off" :disabled="submitting || wmsOnly"
-              @focus="sampleKeyboardField = 'barcode'" @input="inboundCellModel = ''"
+              @click.stop="keyboardField = 'barcode'" @input="inboundCellModel = ''"
               :placeholder="direction === 'in' ? '请扫描或输入完整实物条码' : '扫描条码，或在下方选择在库样品'" />
           </label>
           <label v-if="direction === 'in' && !hasSampleTypePrefix">留样类型
@@ -52,7 +52,7 @@
           </label>
           <label v-if="direction === 'out'">库位（选填，列-面-层-节-位）
             <input id="sample-cell" ref="cellCode" v-model="cellCode" autocomplete="off" :disabled="submitting || wmsOnly"
-              @focus="sampleKeyboardField = 'cellCode'" placeholder="例如 1-2-3-1-2" />
+              @click.stop="keyboardField = 'cellCode'" placeholder="例如 1-2-3-1-2" />
           </label>
           <label v-if="direction === 'out'">取样窗口（选填）
             <select id="sample-out-station" v-model="endStationCode" :disabled="submitting || wmsOnly">
@@ -66,11 +66,8 @@
             {{ submitting ? '正在提交…' : (direction === 'in' ? '确认留样' : '下发取样任务') }}
           </button>
         </form>
-        <button type="button" class="workflow-keyboard-toggle" :disabled="submitting || wmsOnly"
-          :aria-expanded="keyboardPanel === 'sample'" aria-controls="sample-input-keyboard" @mousedown.prevent @click="toggleKeyboard('sample')">
-          {{ keyboardPanel === 'sample' ? '收起键盘' : '打开键盘' }}
-        </button>
-        <TerminalKeyboard v-if="keyboardPanel === 'sample'" id="sample-input-keyboard" :disabled="submitting || wmsOnly" @type-key="typeKey" />
+        <TerminalKeyboard v-if="keyboardField === 'barcode' || keyboardField === 'cellCode'"
+          :disabled="submitting || wmsOnly" @click.native.stop @type-key="typeKey" />
         <p class="workflow-hint">{{ direction === 'in' ? '扫码后自动分配空闲柜门和库位。首次使用无 ML 或 LL 前缀的条码时请选择留样类型。' : '物料条码与库位至少填写一个；同时填写时必须对应同一实物。' }}</p>
         <p v-if="actionError" class="workflow-error" role="alert" data-testid="action-error">{{ actionError }}</p>
         <p v-if="notice" class="workflow-notice" role="status">{{ notice }}</p>
@@ -101,14 +98,12 @@
       <section v-if="direction === 'out'" class="workflow-panel" aria-label="在库样品">
         <header class="workflow-section-title"><h2>在库样品</h2><span>共 {{ inventoryTotal }} 条</span></header>
         <form class="workflow-form" @submit.prevent="searchInventory">
-          <label>按实物条码或库位筛选<input ref="inventoryFilter" v-model="inventoryFilter" placeholder="输入实物条码、库位编码或名称" /></label>
+          <label>按实物条码或库位筛选
+            <input ref="inventoryFilter" v-model="inventoryFilter" @click.stop="keyboardField = 'inventoryFilter'" placeholder="输入实物条码、库位编码或名称" />
+          </label>
           <button type="submit" :disabled="inventoryLoading">查询库存</button>
         </form>
-        <button type="button" class="workflow-keyboard-toggle" :aria-expanded="keyboardPanel === 'inventory'"
-          aria-controls="inventory-input-keyboard" @mousedown.prevent @click="toggleKeyboard('inventory')">
-          {{ keyboardPanel === 'inventory' ? '收起键盘' : '打开键盘' }}
-        </button>
-        <TerminalKeyboard v-if="keyboardPanel === 'inventory'" id="inventory-input-keyboard" @type-key="typeKey" />
+        <TerminalKeyboard v-if="keyboardField === 'inventoryFilter'" @click.native.stop @type-key="typeKey" />
         <p v-if="inventoryError" class="workflow-error" role="alert">{{ inventoryError }}</p>
         <div class="workflow-table-scroll"><table><thead><tr><th>库位</th><th>实物条码</th><th>基础物料码</th><th>选择</th></tr></thead>
           <tbody><tr v-for="cell in inventory" :key="cell.id"><td>{{ cell.cellCode }}</td><td>{{ cell.materialBarcode }}</td><td>{{ cell.materialCode || '—' }}</td>
@@ -177,10 +172,8 @@ export default class SampleWorkflow extends AbpBase {
   reservationNotice = '';
   /** 可选出库库位编码，与条码同时填写时由服务端核对。 */
   cellCode = '';
-  /** 业务表单中最近聚焦的文本框；默认接收条码。 */
-  sampleKeyboardField: 'barcode' | 'cellCode' = 'barcode';
-  /** 当前展开键盘的区域。 */
-  keyboardPanel: 'sample' | 'inventory' | null = null;
+  /** 点按的输入框，用于决定键盘显示位置及写入目标；空值表示已收起。 */
+  keyboardField: 'barcode' | 'cellCode' | 'inventoryFilter' | null = null;
   /** 指定取样的实体窗口编码，空字符串表示自动分配。 */
   endStationCode = '';
   /** 当前方向的任务，包含近期已完成任务供核对。 */
@@ -444,21 +437,14 @@ export default class SampleWorkflow extends AbpBase {
     if (this.wmsOnly || this.submitting || this.inventoryError || !cell.materialBarcode) return;
     this.barcode = cell.materialBarcode; this.cellCode = cell.cellCode; this.actionError = '';
   }
-  /** 展开对应表单的键盘并聚焦目标框，再点同一区域则收起。 */
-  toggleKeyboard(panel: 'sample' | 'inventory') {
-    this.keyboardPanel = this.keyboardPanel === panel ? null : panel;
-    const input = this.keyboardPanel && this.keyboardInput;
-    if (input) input.focus();
-  }
-  /** 库存筛选使用独立目标，业务表单使用最近聚焦的条码或库位框。 */
-  private get keyboardInput(): HTMLInputElement | undefined {
-    const field = this.keyboardPanel === 'inventory' ? 'inventoryFilter' : this.sampleKeyboardField;
-    return this.$refs[field] as HTMLInputElement | undefined;
+  /** 点按输入框及键盘之外的区域，或按 Escape 时收起键盘。 */
+  closeKeyboard() {
+    this.keyboardField = null;
   }
   /** 触屏按键走原输入事件，使扫码和虚拟输入共用表单逻辑。 */
   typeKey(key?: string) {
-    const input = this.keyboardInput;
-    if (this.keyboardPanel && input) typeTerminalKey(input, key);
+    const input = this.keyboardField && this.$refs[this.keyboardField] as HTMLInputElement | undefined;
+    if (input) typeTerminalKey(input, key);
   }
   /** 并发库存请求只允许最新序号更新结果。 */
   async loadInventory() {
@@ -523,7 +509,6 @@ export default class SampleWorkflow extends AbpBase {
   .reservation-form button { min-height: 46px; white-space: nowrap; }
 }
 input, select { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid #8ca3be; border-radius: 8px; font: inherit; color: #243c58; background: white; }
-.workflow-keyboard-toggle { margin-top: 10px; }
 button { min-height: 44px; padding: 9px 17px; border: 1px solid #7396c2; border-radius: 8px; font: inherit; background: #e3edf9; color: #214c83; cursor: pointer; touch-action: manipulation; }
 button[type='submit'] { background: #2465b2; color: white; }button:disabled { cursor: default; opacity: .55; }button:focus, input:focus, select:focus { outline: 3px solid #98b9e7; outline-offset: 2px; }
 .workflow-info, .workflow-hint { margin-top: 8px; color: #52657d; line-height: 1.7; }.workflow-info { margin: 0; padding: 12px 18px; background: #eaf0f9; border-radius: 10px; }
