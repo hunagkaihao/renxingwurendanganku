@@ -234,14 +234,16 @@ export const searchFormSchema: FormSchema[] = [
     field: 'filter',
     label: t('routes.stockTask.stockTaskManagement_stockTaskBarcode'),
     component: 'Input',
-    colProps: { span: 6 },
+    colProps: { xs: 24, lg: 12, xl: 6 },
   },
   {
     field: 'time',
     component: 'RangePicker',
     label: '创建时间:',
     labelWidth: 80,
-    colProps: { span: 6 },
+    // 日期范围需要同时容纳两个完整日期，小屏独占一行。
+    colProps: { xs: 24, lg: 12, xl: 9 },
+    componentProps: { style: { width: '100%' } },
     defaultValue: [moment().subtract(7, 'days'), moment().add(1, 'days')],
   },
   // {
@@ -266,9 +268,7 @@ export const searchFormSchema: FormSchema[] = [
     labelWidth: 130,
     defaultValue: 'All', //设置默认值
     required: true,
-    colProps: {
-      span: 6,
-    },
+    colProps: { xs: 24, lg: 12, xl: 6 },
     componentProps: {
       //设置选项值
       options: manageStatusSelectItem,
