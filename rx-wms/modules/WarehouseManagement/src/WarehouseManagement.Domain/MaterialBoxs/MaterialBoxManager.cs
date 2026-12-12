@@ -82,6 +82,27 @@ namespace WarehouseManagement.MaterialBoxs
             return await _materialBoxRepository.FindByRfidCodeAsync(rfidCode);
         }
 
+        /// <summary>按实物条码识别唯一在库容器；若指定起点，还须与容器的库位主键一致。</summary>
+        /// <param name="barcode">完整实物条码。</param>
+        /// <param name="expectedCellId">已解析的出库起点主键。按条码单独取样时可为空。</param>
+        /// <returns>与出库起点一致的在库容器。</returns>
+        public async Task<MaterialBox> GetStockOutBoxAsync(string barcode, int? expectedCellId = null)
+        {
+            var boxes = await _materialBoxRepository.GetListAsync(box => box.MaterialBoxBarcode == barcode);
+            if (boxes.Count == 0)
+                throw new UserFriendlyException("物料容器不存在，请核对实物条码");
+
+            var inStock = boxes.Where(box => box.CellId > 0).ToList();
+            if (inStock.Count > 1)
+                throw new UserFriendlyException("同一实物条码关联了多个在库容器，请核对 WMS 库存");
+
+            var current = inStock.SingleOrDefault();
+            if (current == null || (expectedCellId.HasValue && current.CellId != expectedCellId.Value))
+                throw new UserFriendlyException("实物条码与容器库位记录不一致，请核对 WMS 库存");
+
+            return current;
+        }
+
         public async Task<MaterialBox> GetArchiveBoxByCellId(int cellId)
         {
             return await _materialBoxRepository.FindByCellIdAsync(cellId);
@@ -105,10 +126,16 @@ namespace WarehouseManagement.MaterialBoxs
             entity.SetCell(cellId);
             return await _materialBoxRepository.UpdateAsync(entity);
         }
-        //出库档案盒所在库位
-        public async Task<MaterialBox> UpdateStockOutCellAsync(string archiveBoxcode, bool isBorrowStockOut = false)
+        /// <summary>将容器标记为出库；普通取样传入起点以保持下发与回写指向同一在库记录。</summary>
+        /// <param name="archiveBoxcode">完整实物条码。</param>
+        /// <param name="isBorrowStockOut">是否记录为借用出库。</param>
+        /// <param name="expectedCellId">普通取样任务的出库起点主键，其余调用可省略。</param>
+        /// <returns>已更新出库状态的物料容器。</returns>
+        public async Task<MaterialBox> UpdateStockOutCellAsync(string archiveBoxcode, bool isBorrowStockOut = false, int? expectedCellId = null)
         {
-            var entity = await _materialBoxRepository.FindByMaterialBoxcodeAsync(archiveBoxcode);
+            var entity = expectedCellId.HasValue
+                ? await GetStockOutBoxAsync(archiveBoxcode, expectedCellId)
+                : await _materialBoxRepository.FindByMaterialBoxcodeAsync(archiveBoxcode);
             if (entity == null)
                 throw new UserFriendlyException(message: "档案盒不存在");
             entity.SetStockOut(isBorrowStockOut);

@@ -468,10 +468,11 @@ namespace WarehouseManagement.StockTasks
             var stockTask = await _stockTaskRepository.FindByIdAsync(StockTaskId);
             if (stockTask != null)
             {
-                // 查询物料
-                var box = await _materialBoxManager.GetMaterialBoxByRfidCode(stockTask.MaterialBoxBarcode);
               if (stockTask.TaskStatus == TaskStatus.WaitingExecute)
               {
+                  var box = stockTask.TaskTypeCode == TaskType.NPSortStockOut && stockTask.StartCellId > 0
+                      ? await _materialBoxManager.GetStockOutBoxAsync(stockTask.MaterialBoxBarcode, stockTask.StartCellId)
+                      : await _materialBoxManager.GetMaterialBoxByRfidCode(stockTask.MaterialBoxBarcode);
                   if (box == null || string.IsNullOrWhiteSpace(box.CellModel))
                   {
                       throw new UserFriendlyException("物料容器未设置物料类型，无法分配库位!");
@@ -506,6 +507,9 @@ namespace WarehouseManagement.StockTasks
 
                         stockTask.StartCellCode = startCell.CellCode;
                     }
+
+                    if (stockTask.TaskTypeCode == TaskType.NPSortStockOut)
+                        EnsureStockOutSourceMatches(startCell, box.MaterialBoxBarcode);
 
                     // 分配目标库位
                     if (!string.IsNullOrEmpty(requestedStationCode))
@@ -893,12 +897,16 @@ namespace WarehouseManagement.StockTasks
                             entity.TaskTypeCode == TaskType.HPBatchStockOut)
                         {
                             // 出库完成：释放起终点库位并将档案盒标记为出库。
+                            if (entity.TaskTypeCode == TaskType.NPSortStockOut)
+                                EnsureStockOutSourceMatches(await _cellManager.GetByIdAsync(entity.StartCellId), entity.MaterialBoxBarcode);
+
+                            await _materialBoxManager.UpdateStockOutCellAsync(
+                                entity.MaterialBoxBarcode,
+                                entity.TaskTypeCode == TaskType.HPSortStockOut,
+                                entity.TaskTypeCode == TaskType.NPSortStockOut ? entity.StartCellId : (int?)null);
                             await _cellManager.SetAsStockOutAsync((int)entity.EndCellId);
                             await _cellManager.SetAsStockOutAsync((int)entity.StartCellId);
                             await _cellManager.SetMaterialCodeAsync((int)entity.StartCellId, null);
-                            await _materialBoxManager.UpdateStockOutCellAsync(
-                                entity.MaterialBoxBarcode,
-                                entity.TaskTypeCode == TaskType.HPSortStockOut);
                             entity.SetAsCompleted();
                         }
                         else if (entity.TaskTypeCode == TaskType.NPFullStockIn)
@@ -962,6 +970,13 @@ namespace WarehouseManagement.StockTasks
             }
         }
 
+
+        /// <summary>普通取样起点仍须登记当前实物，避免下发或回写其他样品的库位。</summary>
+        private static void EnsureStockOutSourceMatches(Cell startCell, string barcode)
+        {
+            if (startCell == null || !string.Equals(startCell.MaterialCode, barcode, StringComparison.Ordinal))
+                throw new UserFriendlyException("取样起点的实物条码已变更，请核对 WMS 库存");
+        }
 
         /// <summary>
         /// 创建盘点任务

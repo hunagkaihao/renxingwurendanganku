@@ -681,24 +681,20 @@ namespace WarehouseManagement.StockTasks
                 }
             }
 
-            CreateStockOutTaskDto stockTaskDto = new();
-            var box = await _materialBoxRepository.FindByMaterialBoxcodeAsync(materialBarcode.Trim());
-            if (box == null)
-            {
-                throw new UserFriendlyException(message: "物料不存在!");
-            }
+            var box = await _materialBoxManager.GetStockOutBoxAsync(materialBarcode.Trim(), cell?.Id);
+            cell ??= await _cellManager.GetByIdAsync(box.CellId);
+            if (cell == null || !string.Equals(cell.MaterialCode, box.MaterialBoxBarcode, StringComparison.Ordinal))
+                throw new UserFriendlyException("实物条码与容器库位记录不一致，请核对 WMS 库存");
 
-            if (cell != null && box.CellId != cell.Id)
-            {
-                throw new UserFriendlyException(message: "物料容器所在库位与输入库位不一致，出库任务下发失败!");
-            }
+            if ((await _cellRepository.GetListAsync(other => other.Id != cell.Id &&
+                other.MaterialCode == box.MaterialBoxBarcode)).Count > 0)
+                throw new UserFriendlyException("同一实物条码出现在多个库位，请核对 WMS 库存");
 
             if (!string.IsNullOrWhiteSpace(input.EndStationCode))
                 return await DispatchToRequestedStationAsync(box, input.EndStationCode.Trim());
 
-            stockTaskDto.MaterialBoxId = box.Id;
             //创建任务
-            var stock = await CreateWCSOut(stockTaskDto);
+            var stock = await CreateWCSOut(new CreateStockOutTaskDto { MaterialBoxId = box.Id });
             if (stock == null)
             {
                 throw new UserFriendlyException(message: "创建任务失败");
@@ -718,8 +714,8 @@ namespace WarehouseManagement.StockTasks
             using (var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true, isTransactional: true,
                 isolationLevel: System.Data.IsolationLevel.Serializable))
             {
-                var currentBox = await _materialBoxRepository.FindByIdAsync(box.Id);
-                if (currentBox == null || currentBox.CellId != box.CellId)
+                var currentBox = await _materialBoxManager.GetStockOutBoxAsync(box.MaterialBoxBarcode, box.CellId);
+                if (currentBox.Id != box.Id)
                     throw new UserFriendlyException("样品库位已变更，请刷新库存后重试");
 
                 task = await _stockTaskManagement.CreateWCSOut(TaskType.NPSortStockOut.ToString(), currentBox);
