@@ -3,7 +3,9 @@ using ClientApi.FaceRecognition;
 using ClientApi.Configuration;
 using ClientApi.NetApi;
 using ClientApi.Vein;
+using ClientApi.Logging;
 
+using var consoleLog = new DailyConsoleLog(Path.Combine(AppContext.BaseDirectory, "Log"));
 var builder = WebApplication.CreateBuilder(args);
 builder.UseYamlSettings();
 ServerUrl.Initialize(builder.Configuration);
