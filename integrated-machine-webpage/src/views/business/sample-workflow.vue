@@ -37,10 +37,19 @@
 
       <section class="workflow-panel">
         <h2>{{ direction === 'in' ? '扫码留样' : '选择取样样品' }}</h2>
-        <form class="workflow-form" @submit.prevent="submit">
+        <form class="workflow-form" :class="{ 'retention-form': direction === 'in', 'retention-form-with-type': direction === 'in' && !hasSampleTypePrefix }"
+          @submit.prevent="submit">
+          <label v-if="direction === 'in'">留样柜门（选填）
+            <select id="sample-in-station" v-model="stationCode" :disabled="submitting || wmsOnly">
+              <option value="">自动分配</option>
+              <option v-for="window in configuredStationWindows" :key="window.code" :value="window.code">
+                {{ window.number }} 号窗口（{{ window.code }}）
+              </option>
+            </select>
+          </label>
           <label>完整物料条码
             <input id="sample-barcode" ref="barcode" v-model="barcode" autocomplete="off" :disabled="submitting || wmsOnly"
-              @click.stop="keyboardField = 'barcode'" @input="inboundCellModel = ''"
+              @click.stop="keyboardField = 'barcode'" @input="inboundCellModel = ''" @keydown.enter="submitScannedBarcode"
               :placeholder="direction === 'in' ? '请扫描或输入完整实物条码' : '扫描条码，或在下方选择在库样品'" />
           </label>
           <label v-if="direction === 'in' && !hasSampleTypePrefix">留样类型
@@ -54,8 +63,8 @@
             <input id="sample-cell" ref="cellCode" v-model="cellCode" autocomplete="off" :disabled="submitting || wmsOnly"
               @click.stop="keyboardField = 'cellCode'" placeholder="例如 1-2-3-1-2" />
           </label>
-          <label>{{ direction === 'in' ? '留样柜门（选填）' : '取样窗口（选填）' }}
-            <select :id="direction === 'in' ? 'sample-in-station' : 'sample-out-station'" v-model="stationCode" :disabled="submitting || wmsOnly">
+          <label v-if="direction === 'out'">取样窗口（选填）
+            <select id="sample-out-station" v-model="stationCode" :disabled="submitting || wmsOnly">
               <option value="">自动分配</option>
               <option v-for="window in configuredStationWindows" :key="window.code" :value="window.code">
                 {{ window.number }} 号窗口（{{ window.code }}）
@@ -75,7 +84,7 @@
         </form>
         <TerminalKeyboard v-if="keyboardField && keyboardField !== 'inventoryFilter'"
           :disabled="submitting || wmsOnly" @click.native.stop @type-key="typeKey" />
-        <p class="workflow-hint">{{ direction === 'in' ? '柜门和货架库位留空时自动分配。首次使用无 ML 或 LL 前缀的条码时请选择留样类型。' : '物料条码与库位至少填写一个；同时填写时必须对应同一实物。' }}</p>
+        <p class="workflow-hint">{{ direction === 'in' ? '扫码后按回车，或手输条码后点击确认留样。柜门和库位留空时自动分配；新条码无 ML 或 LL 前缀时请选择留样类型。' : '物料条码与库位至少填写一个；同时填写时必须对应同一实物。' }}</p>
         <p v-if="actionError" class="workflow-error" role="alert" data-testid="action-error">{{ actionError }}</p>
         <p v-if="notice" class="workflow-notice" role="status">{{ notice }}</p>
       </section>
@@ -413,6 +422,13 @@ export default class SampleWorkflow extends AbpBase {
     this.inboundCellCode = '';
     await this.submit();
   }
+  /** 扫码枪发出回车表示条码录入完成，使用当前所选柜门提交留样。 */
+  async submitScannedBarcode(event: KeyboardEvent) {
+    if (this.direction !== 'in' || event.isComposing) return;
+    event.preventDefault();
+    if (event.repeat || !sampleBarcode(this.barcode)) return;
+    await this.submit();
+  }
   /** 只发送一次业务写请求，成功后查询真实任务；失败时不推进阶段。 */
   async submit() {
     if (this.submitting || this.wmsOnly || !this.tasksFresh || !this.alive) return;
@@ -524,6 +540,12 @@ export default class SampleWorkflow extends AbpBase {
 .workflow-panel { padding: 20px 24px; border: 1px solid #aab9cc; border-radius: 16px; background: #f7f9fc; min-width: 0; }
 .workflow-panel h2 { margin-bottom: 12px; font-size: 20px; }.workflow-section-title { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .workflow-form { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 16px; }.workflow-form label { display: grid; gap: 7px; flex: 1 1 260px; }
+@media (min-width: 800px) {
+  .retention-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) max-content; }
+  .retention-form-with-type { grid-template-columns: repeat(4, minmax(0, 1fr)) max-content; }
+  .retention-form label, .retention-form input, .retention-form select { min-width: 0; }
+  .retention-form button { min-height: 46px; white-space: nowrap; }
+}
 /* 桌面端五个输入框与创建按钮同排，按钮紧跟目标库位并与输入框底部对齐。 */
 @media (min-width: 1100px) {
   .reservation-form { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) auto; }
