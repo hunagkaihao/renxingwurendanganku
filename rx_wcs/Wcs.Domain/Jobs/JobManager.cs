@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection.Metadata.Ecma335;
+using System.Threading;
 using System.Threading.Tasks;
 using Wcs.Backups;
 using Wcs.Dispatch;
@@ -16,6 +17,8 @@ namespace Wcs.Jobs;
 
 public class JobManager : ISingletonDependency
 {
+    /// <summary>串行分配调度任务和手动开锁共用的 PLC 任务号。</summary>
+    private static readonly SemaphoreSlim JobNumberGate = new(1, 1);
     private readonly IRepository<DispatchJob, int> _jobRepository;
     private readonly IRepository<DispatchJobId, int> _jobIdRepository;
     private readonly IRepository<DispatchJobCmd, int> _cmdRepository;
@@ -477,12 +480,16 @@ public class JobManager : ISingletonDependency
     /// <returns>若发生错误，返回-1</returns>
     public async Task<int> GetNextJobIdAsync()
     {
+        await JobNumberGate.WaitAsync().ConfigureAwait(false);
         try
         {
+            using var unit = _unitOfWorkManager.Begin(requiresNew: true, isTransactional: true,
+                isolationLevel: System.Data.IsolationLevel.Serializable);
             List<DispatchJobId> Ids = await _jobIdRepository.GetListAsync().ConfigureAwait(false);
             if (Ids.Count == 0)
             {
                 await _jobIdRepository.InsertAsync(new DispatchJobId() { JobId = 1 }).ConfigureAwait(false);
+                await unit.CompleteAsync().ConfigureAwait(false);
                 return 1;
             }
             else
@@ -495,6 +502,7 @@ public class JobManager : ISingletonDependency
 
                 Ids[0].JobId = jobId;
                 await _jobIdRepository.UpdateAsync(Ids[0]).ConfigureAwait(false);
+                await unit.CompleteAsync().ConfigureAwait(false);
                 return jobId;
             }
         }
@@ -502,6 +510,10 @@ public class JobManager : ISingletonDependency
         {
             _logger.Error(ex.Message);
             return -1;
+        }
+        finally
+        {
+            JobNumberGate.Release();
         }
     }
 }

@@ -42,7 +42,7 @@ public class DeviceController : WcsController, IDeviceService
     }
 
     [HttpPost("device/openDoor")]
-    public ResponseDto OpenDoorAsync(string doorCode)
+    public Task<ResponseDto> OpenDoorAsync(string doorCode)
     {
         return _deviceService.OpenDoorAsync(doorCode);
     }

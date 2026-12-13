@@ -8,7 +8,8 @@ public interface IDeviceService : IApplicationService
 {
     public Task<DeviceConnStatesDto> GetDeviceConnStateAsync();
 
-    public ResponseDto OpenDoorAsync(string doorCode);
+    /// <summary>通过 DB500 下发手动柜门开锁命令。</summary>
+    public Task<ResponseDto> OpenDoorAsync(string doorCode);
 
     public Task<DoorStateDto> GetDoorStateAsync(string doorCode);
 }

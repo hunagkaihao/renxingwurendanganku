@@ -21,6 +21,8 @@ public sealed class LocalPlcSimulation : IDisposable
     private readonly Action<Exception> _onError;
     private bool _disposed;
     private readonly Dictionary<string, string> _doorStatusTags = new();
+    /// <summary>DB501 的手动开门请求位及其对应的关门到位传感器。</summary>
+    private readonly Dictionary<string, string> _manualDoorStatusTags = new();
     // 按 DB501 字节 8–16 发布同一帧，真实 PLC 和模拟使用相同的盘点消费逻辑。
     private readonly byte[] _inventoryFrame = new byte[9];
 
@@ -44,8 +46,10 @@ public sealed class LocalPlcSimulation : IDisposable
         Add("Mover_Cmd", EnumPlcTagType.U8Array, Frame(8));
         Add("Mover_Response", EnumPlcTagType.U8Array, Frame(8));
         Add("Mover_Pos", EnumPlcTagType.U8, "2");
-        foreach (string name in new[] { "CellChkFinished", "AllCheckFinished", "SectionNoChked", "ColNoChked", "BarcodeChked", "WcsReceived" })
-            Add(name, EnumPlcTagType.U32, "0");
+        foreach (string name in new[] { "CellChkFinished", "AllCheckFinished", "SectionNoChked", "ColNoChked" })
+            Add(name, EnumPlcTagType.U8, "0");
+        Add("BarcodeChked", EnumPlcTagType.I32, "0");
+        Add("WcsReceived", EnumPlcTagType.U32, "0");
         Add(PlcInventorySnapshot.TagName, EnumPlcTagType.U8Array, Frame(_inventoryFrame.Length));
         Add("EmergencyStop", EnumPlcTagType.U8, "1");
         Add("HeartBeatFromPlc", EnumPlcTagType.U8, "0");
@@ -55,9 +59,13 @@ public sealed class LocalPlcSimulation : IDisposable
             string command = DoorConfiguration.CommandTag(code);
             Add(command, EnumPlcTagType.U8Array, Frame(12));
             Add(DoorConfiguration.ResponseTag(code), EnumPlcTagType.U8Array, Frame(12));
-            Add($"Cmd_{code}", EnumPlcTagType.Bit, "False");
-            Add($"Status_{code}", EnumPlcTagType.Bit, "False");
-            _doorStatusTags.Add(command, $"Status_{code}");
+            string status = $"Status_{code}";
+            string manualCommand = $"Cmd_{code}";
+            Add(status, EnumPlcTagType.Bit, bool.TrueString);
+            Add(manualCommand, EnumPlcTagType.Bit, bool.FalseString);
+            Add($"WindowHasArchive_{code}", EnumPlcTagType.Bit, bool.FalseString);
+            _doorStatusTags.Add(command, status);
+            _manualDoorStatusTags.Add(manualCommand, status);
         }
         _timer = new Timer(Tick, null, 50, 50);
     }
@@ -142,14 +150,6 @@ public sealed class LocalPlcSimulation : IDisposable
                 Respond(pending, 1);
                 return true;
             }
-            if (tag.StartsWith("Cmd_", StringComparison.Ordinal))
-            {
-                if (!bool.TryParse(value, out bool open)) return false;
-                Set(tag, open.ToString());
-                if (open)
-                    _pending[tag] = new PendingCommand { Tag = tag, Due = DateTime.UtcNow.AddMilliseconds(_delayMs) };
-                return true;
-            }
             if (_tags[tag].Tag.TagType == EnumPlcTagType.Bit && !bool.TryParse(value, out _)) return false;
             Set(tag, value);
             return true;
@@ -175,16 +175,16 @@ public sealed class LocalPlcSimulation : IDisposable
             {
                 // DB501.DBB6 的 PLC 心跳每秒递增，达到 255 后回绕。
                 Set("HeartBeatFromPlc", ((DateTime.UtcNow.Ticks / TimeSpan.TicksPerSecond) % 256).ToString());
+                // 模拟 PLC 接收手动请求并清位。手动请求不生成调度任务反馈。
+                foreach (var (request, status) in _manualDoorStatusTags)
+                {
+                    if (_tags[request].Value != bool.TrueString) continue;
+                    Set(status, bool.FalseString);
+                    Set(request, bool.FalseString);
+                }
                 foreach (var command in _pending.Values.ToArray())
                 {
                     if (command.AwaitingCell || command.Due > DateTime.UtcNow) continue;
-                    if (command.Tag.StartsWith("Cmd_", StringComparison.Ordinal))
-                    {
-                        Set(command.Tag.Replace("Cmd_", "Status_"), "True");
-                        Set(command.Tag, "False");
-                        _pending.Remove(command.Tag);
-                        continue;
-                    }
                     if (command.Cells != null && command.Cells.Count > 0)
                     {
                         var cell = command.Cells.Dequeue();
@@ -214,7 +214,7 @@ public sealed class LocalPlcSimulation : IDisposable
                     }
                     else if (command.Tag == "Mover_Cmd") Set("Mover_Pos", command.Frame[1] == 11 ? "1" : "2");
                     else if (_doorStatusTags.TryGetValue(command.Tag, out var statusTag))
-                        Set(statusTag, "True");
+                        Set(statusTag, bool.FalseString);
                     _pending.Remove(command.Tag);
                 }
             }

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using Wcs.PlcTool;
 using Volo.Abp.DependencyInjection;
 using System.Xml.Linq;
@@ -56,23 +55,7 @@ namespace Wcs.Jobs.JobCmds
                 return new OpResultInDispatchSvc() { IsOK = false, Message = $"查询取档口打开命令信息失败" };
             ushort cmdNo = (ushort)cmd.NodeCmdValue;
 
-            List<byte> list = new List<byte>();
-            list.Add((byte)((cmdNo & 0xFF00) >> 8));
-            list.Add((byte)(cmdNo & 0xFF));
-            list.Add((byte)((Owner.MyJob.Id & 0xFF00) >> 8));
-            list.Add((byte)(Owner.MyJob.Id & 0xFF));
-            list.Add(0);
-            list.Add(0);
-            list.Add(0);
-            list.Add(0);
-            list.Add(0);
-            list.Add(0);
-            // ushort crc = CrcHelper.CreateCrc16Code(list.ToArray(), 40961);
-            ushort crc = 0;
-            list.Add((byte)((crc & 0xFF00) >> 8));
-            list.Add((byte)(crc & 0xFF));
-
-            mCmdValue = list.ToArray();
+            mCmdValue = Db500DoorCommand.Open(cmdNo, unchecked((ushort)Owner.MyJob.Id));
             return new OpResultInDispatchSvc() { IsOK = true, Message = null };
         }
 
