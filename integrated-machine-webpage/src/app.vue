@@ -34,8 +34,8 @@ html,body{
     overflow: hidden;
 }
 html {
-  /* 在视口边界屏蔽横向滑动触发的浏览器前进和后退。 */
-  overscroll-behavior-x: none;
+  /* 阻止视口横向导航和纵向下拉刷新，页面内部仍可正常滚动。 */
+  overscroll-behavior: none;
 }
 body {
   user-select: none;
