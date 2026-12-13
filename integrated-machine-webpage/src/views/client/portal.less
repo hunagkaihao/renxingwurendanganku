@@ -1,6 +1,9 @@
 /* 首页样式限定在当前组件内，避免与后台 .main、.container 等通用类冲突。 */
 .sample-portal {
   width: 100%; height: 100%; min-height: 100%; overflow-y: auto;
+  // 操作台自身是滚动容器，横向拖动不应从其边界传递到浏览器历史导航。
+  overscroll-behavior-x: none;
+  touch-action: pan-y pinch-zoom;
   display: flex; flex-direction: column;
   color: #23344d; font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
   background: radial-gradient(ellipse at 15% 35%, #e7f0ff 0, transparent 55%),
