@@ -1,5 +1,5 @@
 <template>
-  <div class="sample-login-page">
+  <div class="sample-login-page" @click="closeKeyboard">
     <header class="sample-login-header">
       <button type="button" class="sample-login-back" @click="back"><Icon type="ios-arrow-back" /> 返回操作台</button>
       <span>智慧无人库 · 身份验证</span>
@@ -21,16 +21,13 @@
           <form v-if="method === 'password'" autocomplete="off" @submit.prevent="submit" @keydown.esc="closeKeyboard">
             <label for="terminal-account">账号</label>
             <input id="terminal-account" ref="account" v-model="account" autocomplete="off" :readonly="!credentialsEditable.account"
-              :disabled="submitting" placeholder="请输入 WMS 账号" @focus="activateInput('account')">
+              :disabled="submitting" placeholder="请输入 WMS 账号" @focus="activateInput('account')"
+              @click.stop="activateInput('account', true)">
             <label for="terminal-password">密码</label>
             <input id="terminal-password" ref="password" v-model="password" type="password" autocomplete="new-password" :readonly="!credentialsEditable.password"
-              :disabled="submitting" placeholder="请输入密码" @focus="activateInput('password')">
-            <div class="sample-login-keyboard"><span>使用账号和密码验证身份</span>
-              <button type="button" :disabled="submitting" :aria-expanded="keyboardOpen" aria-controls="terminal-keyboard" @click="toggleKeyboard">
-                <Icon type="ios-keypad-outline" /> {{ keyboardOpen ? '收起键盘' : '打开键盘' }}
-              </button>
-            </div>
-            <TerminalKeyboard v-if="keyboardOpen" id="terminal-keyboard" :disabled="submitting" @type-key="typeKey" />
+              :disabled="submitting" placeholder="请输入密码" @focus="activateInput('password')"
+              @click.stop="activateInput('password', true)">
+            <TerminalKeyboard v-if="keyboardOpen" id="terminal-keyboard" :disabled="submitting" @click.native.stop @type-key="typeKey" />
             <button type="submit" class="sample-login-submit" :disabled="submitting || !destination">
               {{ submitting ? '正在登录…' : '登录并继续' }}
             </button>
@@ -172,11 +169,11 @@ export default class TerminalLogin extends AbpBase {
     this.closeKeyboard();
   }
 
-  /** 用户点击或使用屏幕键盘聚焦后开放对应输入框，不读取浏览器或本地存储中的凭据。 */
-  activateInput(input: 'account' | 'password') {
+  /** 聚焦时允许编辑，点击输入框时同时展开屏幕键盘。 */
+  activateInput(input: 'account' | 'password', showKeyboard = false) {
     this.activeInput = input;
-    if (input === 'account') this.credentialsEditable.account = true;
-    if (input === 'password') this.credentialsEditable.password = true;
+    this.credentialsEditable[input] = true;
+    if (showKeyboard) this.keyboardOpen = true;
   }
 
   /** 选择登录方式时清理摄像头和此前的提示，不自动触发识别。 */
@@ -317,16 +314,6 @@ export default class TerminalLogin extends AbpBase {
     this.cameraOpening = false;
     const camera = this.$refs.camera as HTMLVideoElement;
     if (camera) camera.srcObject = null;
-  }
-
-  /** 展开或收起网页屏幕键盘，展开时聚焦当前输入框。 */
-  toggleKeyboard() {
-    if (this.keyboardOpen) {
-      this.closeKeyboard();
-      return;
-    }
-    this.keyboardOpen = true;
-    (this.$refs[this.activeInput] as HTMLInputElement).focus();
   }
 
   /** 收起屏幕键盘，保留已输入的内容。 */

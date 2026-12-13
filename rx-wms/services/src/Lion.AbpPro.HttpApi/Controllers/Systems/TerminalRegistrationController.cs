@@ -45,6 +45,11 @@ namespace Lion.AbpPro.Controllers.Systems
         public Task<UserBiometricBindingDto> EnrollAsync(Guid userId, [FromBody] EnrollUserBiometricInput input)
             => _registration.EnrollAsync(userId, input);
 
+        /// <summary>按人员、绑定和特征类型删除设备数据及 WMS 关联。</summary>
+        [HttpDelete("users/{userId:guid}/bindings/{bindingId:guid}/{method}")]
+        public Task DeleteFeatureAsync(Guid userId, Guid bindingId, string method)
+            => _registration.DeleteFeatureAsync(userId, bindingId, method);
+
         /// <summary>查询所选人员本次指静脉采集进度，保留与录入一致的管理员权限检查。</summary>
         [HttpGet("users/{userId:guid}/enroll-progress/{operationId:guid}")]
         [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]

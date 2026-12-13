@@ -13,6 +13,9 @@
           {{ wmsStatusPending ? '正在检查 WMS' : (serviceConnect ? 'WMS 已连接' : 'WMS 待检查') }}
           <Icon type="ios-arrow-forward" size="16" />
         </button>
+        <button v-if="!pageFullscreen" type="button" class="portal-tool" @click="enterPageFullscreen" title="进入全屏" aria-label="进入全屏">
+          <Icon type="md-expand" size="22" aria-hidden="true" /><span>进入全屏</span>
+        </button>
         <button type="button" class="portal-tool" @click="userRegister" title="人员注册">
           <Icon type="ios-person-outline" size="22" /><span>人员注册</span>
         </button>
@@ -20,6 +23,7 @@
     </header>
 
     <main class="portal-workspace">
+      <p v-if="fullscreenNotice" class="portal-guide" role="status">{{ fullscreenNotice }}</p>
       <section class="portal-intro" aria-labelledby="portal-title">
         <span class="portal-eyebrow">便捷存取 · 有序管理</span>
         <h1 id="portal-title">欢迎使用自助操作台</h1>
@@ -92,6 +96,10 @@ export default class Login extends AbpBase {
   wmsPageDebug:boolean = AppConsts.wmsOnly && process.env.NODE_ENV === 'development';
   /** 避免慢请求导致首页状态轮询重叠。 */
   wmsStatusPending:boolean = false;
+  /** 跟踪网页发起的全屏，在人员注册页退出后可再次进入。 */
+  pageFullscreen = false;
+  /** 浏览器拒绝进入全屏时的反馈。 */
+  fullscreenNotice = '';
   name:string= 'lockScreen';
   lockScreenSize:number=0;
   showUnlock:boolean=false;
@@ -140,6 +148,26 @@ export default class Login extends AbpBase {
     this.statusModalShow=true;
    
  }
+  /** 点击后让整个文档进入全屏，登录与注册路由切换期间保持全屏。 */
+  async enterPageFullscreen() {
+    if (document.fullscreenElement) return;
+    this.fullscreenNotice = '';
+    try {
+      await document.documentElement.requestFullscreen();
+    } catch {
+      this.fullscreenNotice = '网页未能进入全屏，请检查浏览器的全屏权限。';
+    }
+  }
+
+  /** 读取当前文档的全屏状态，供首页控制入口显示。 */
+  syncPageFullscreen() {
+    this.pageFullscreen = !!document.fullscreenElement;
+  }
+
+  beforeDestroy() {
+    document.removeEventListener('fullscreenchange', this.syncPageFullscreen);
+  }
+
   /** 人员注册始终要求本轮管理员账号密码登录，设备是否可用由录入接口检查。 */
   userRegister()
   {
@@ -278,6 +306,8 @@ export default class Login extends AbpBase {
       }
   }
   mounted () {
+      this.syncPageFullscreen();
+      document.addEventListener('fullscreenchange', this.syncPageFullscreen);
       let lockdiv = document.createElement('div');
       lockdiv.setAttribute('id', 'lock_screen_back');
       lockdiv.setAttribute('class', 'lock-screen-back');

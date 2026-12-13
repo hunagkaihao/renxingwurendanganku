@@ -172,8 +172,8 @@ def create_app(database: Path | None = None, engine=None, token: str | None = No
         """按业务用户 ID 删除身份及全部样本。"""
         name = business_id(user_id)
         person = next((entry for entry in store.people() if entry["name"] == name), None)
-        if person is None or not store.delete(person["id"]):
-            return jsonify(error="该用户没有已录入的人脸。"), 404
+        if person is not None:
+            store.delete(person["id"])
         return jsonify(deleted=True)
 
     return app

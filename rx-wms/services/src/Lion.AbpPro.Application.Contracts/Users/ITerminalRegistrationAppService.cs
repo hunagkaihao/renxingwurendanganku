@@ -25,6 +25,9 @@ namespace Lion.AbpPro.Users
         /// <summary>为指定人员录入特征，设备确认成功后启用登录绑定；失败保留停用的编号。</summary>
         Task<UserBiometricBindingDto> EnrollAsync(Guid userId, EnrollUserBiometricInput input);
 
+        /// <summary>删除指定绑定中的人脸（face）或指静脉（vein），保留同组其他特征。</summary>
+        Task DeleteFeatureAsync(Guid userId, Guid bindingId, string method);
+
         /// <summary>取得当前租户指定人员本次指静脉录入的实时操作提示和采集次数。</summary>
         Task<UserBiometricEnrollmentProgressDto> GetEnrollmentProgressAsync(Guid userId, Guid operationId);
     }

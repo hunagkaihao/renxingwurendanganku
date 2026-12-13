@@ -348,6 +348,21 @@ namespace ClientApi.Controllers
             Console.WriteLine("删除手指成功，编号: " + input.VeinId);
             return true;
         }
+
+        /// <summary>仅删除设备模板。已不存在的模板视为已删除，WMS 负责清理对应绑定。</summary>
+        [HttpPost("VeinDeleteResult")]
+        public VeinOperationResultDto VeinDeleteResult(VeinDeleteDto input)
+        {
+            if (input.VeinId <= 0)
+                return new(false, "指静脉编号必须为正整数。");
+            if (!VeinHelper.IsReady)
+                return new(false, "指静脉设备未就绪，请检查设备连接。");
+            var code = BioVeinCaller.FV_DeleteFinger(VeinHelper.g_devId, 3, input.VeinId);
+            if (code is 0 or -15)
+                return new(true, "指定指静脉模板已移除。", input.VeinId);
+            _logger.LogWarning("删除指静脉模板 {FingerId} 失败，SDK 返回 {SdkCode}。", input.VeinId, code);
+            return new(false, "指静脉模板删除失败。", sdkCode: code);
+        }
         /// <summary>
         /// 等待放入手指
         /// </summary>

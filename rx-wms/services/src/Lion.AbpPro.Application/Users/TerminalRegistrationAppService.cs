@@ -206,6 +206,83 @@ namespace Lion.AbpPro.Users
         }
 
         /// <inheritdoc />
+        public async Task DeleteFeatureAsync(Guid userId, Guid bindingId, string method)
+        {
+            EnsureAdmin();
+            if (method is not ("face" or "vein"))
+                throw new UserFriendlyException("请选择要删除的人脸或指静脉。");
+            var user = await _userRepository.FindAsync(userId);
+            if (user == null || user.IsDeleted || user.TenantId != CurrentTenant.Id)
+                throw new UserFriendlyException("请选择当前租户中的 WMS 人员。");
+            if (!Uri.TryCreate(_options.ServiceUrl, UriKind.Absolute, out var serviceUri)
+                || (serviceUri.Scheme != "http" && serviceUri.Scheme != "https")
+                || _options.TimeoutSeconds < 5 || _options.TimeoutSeconds > 120)
+                throw new UserFriendlyException("识别服务地址或超时配置无效，请联系管理员。");
+            if (!await EnrollmentGate.WaitAsync(0))
+                throw new UserFriendlyException("已有特征录入或删除操作进行中，请稍后重试。");
+
+            var veinLocked = false;
+            try
+            {
+                if (method == "vein")
+                {
+                    veinLocked = await BiometricLoginService.VeinGate.WaitAsync(0);
+                    if (!veinLocked) throw new UserFriendlyException("指静脉设备正在使用，请稍后重试。");
+                }
+                using var work = _workManager.Begin(requiresNew: true, isTransactional: true);
+                var binding = await _bindings.FindAsync(bindingId);
+                if (binding == null || binding.UserId != userId || binding.TenantId != CurrentTenant.Id)
+                    throw new UserFriendlyException("此特征不属于所选人员，请刷新绑定。");
+                var identifier = method == "face" ? binding.FaceId : binding.FingerId;
+                if (!identifier.HasValue)
+                    throw new UserFriendlyException("该特征已解除绑定，请刷新绑定。");
+
+                await DeleteDeviceFeatureAsync(serviceUri, method, identifier.Value);
+                int? faceId = method == "face" ? null : binding.FaceId;
+                int? fingerId = method == "vein" ? null : binding.FingerId;
+                if (faceId.HasValue || fingerId.HasValue)
+                {
+                    binding.UpdateIdentifiers(faceId, fingerId, binding.IsEnabled);
+                    await _bindings.UpdateAsync(binding, autoSave: true);
+                }
+                else
+                {
+                    await _bindings.DeleteAsync(binding, autoSave: true);
+                }
+                await work.CompleteAsync();
+            }
+            finally
+            {
+                if (veinLocked) BiometricLoginService.VeinGate.Release();
+                EnrollmentGate.Release();
+            }
+        }
+
+        /// <summary>仅在设备确认目标编号已删除后继续清理 WMS 绑定。</summary>
+        private async Task DeleteDeviceFeatureAsync(Uri serviceUri, string method, int identifier)
+        {
+            using var client = _clients.CreateClient();
+            client.BaseAddress = new Uri(serviceUri.AbsoluteUri.TrimEnd('/') + "/");
+            client.Timeout = TimeSpan.FromSeconds(_options.TimeoutSeconds);
+            try
+            {
+                using var response = method == "face"
+                    ? await client.PostAsJsonAsync("Face/FaceDelete", new { UserId = identifier.ToString() })
+                    : await client.PostAsJsonAsync("Vein/VeinDeleteResult", new { VeinId = identifier });
+                response.EnsureSuccessStatusCode();
+                var result = await response.Content.ReadFromJsonAsync<DeviceEnrollmentResult>(JsonOptions);
+                bool removed = method == "face" ? result?.Errno == 0
+                    : result?.Success == true && result.FingerId == identifier;
+                if (!removed)
+                    throw new UserFriendlyException(result?.Msg ?? "设备未确认删除成功，绑定已保留。");
+            }
+            catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException)
+            {
+                throw new UserFriendlyException("无法确认设备删除结果，绑定已保留。请检查识别服务后重试。");
+            }
+        }
+
+        /// <inheritdoc />
         public async Task<UserBiometricEnrollmentProgressDto> GetEnrollmentProgressAsync(Guid userId, Guid operationId)
         {
             EnsureAdmin();

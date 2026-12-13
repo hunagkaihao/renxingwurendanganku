@@ -13,6 +13,18 @@ export interface RegistrationUser {
     isActive?: boolean;
 }
 
+/** 账号下的绑定可能包含人脸、指静脉或两者。 */
+export interface RegistrationBinding {
+    /** WMS 绑定主键。 */
+    id: string;
+    /** 已录入或预留的人脸编号。 */
+    faceId?: number | null;
+    /** 已录入或预留的指静脉编号。 */
+    fingerId?: number | null;
+    /** 是否允许通过这组特征登录。 */
+    isEnabled: boolean;
+}
+
 /** 本次指静脉录入的设备进度；设备完成仍需等待原录入请求确认 WMS 绑定成功。 */
 export interface RegistrationProgress {
     /** 每次录入独立生成的操作标识，防止串用上一次采集提示。 */
@@ -84,10 +96,16 @@ export async function createRegistrationUser(input: any, cancelToken: CancelToke
 }
 
 /** 读取账号当前的绑定及停用预留记录，供管理员核对录入结果。 */
-export async function registrationBindings(userId: string, cancelToken: CancelToken): Promise<any[]> {
+export async function registrationBindings(userId: string, cancelToken: CancelToken): Promise<RegistrationBinding[]> {
     const result = await Ajax.get('/api/Users/' + encodeURIComponent(userId) + '/biometric-bindings',
         requestConfig(cancelToken));
     return result.data;
+}
+
+/** 通过 WMS 删除所选绑定中的一种特征，设备编号由服务端校验并取得。 */
+export async function deleteRegistrationFeature(userId: string, bindingId: string, method: 'face' | 'vein', cancelToken: CancelToken): Promise<void> {
+    await Ajax.delete('/api/terminal-registration/users/' + encodeURIComponent(userId) + '/bindings/'
+        + encodeURIComponent(bindingId) + '/' + method, requestConfig(cancelToken, 130000));
 }
 
 /** 服务端自动分配人脸或指静脉编号并完成录入绑定；编号参数仅兼容旧调用方，不再发送。 */

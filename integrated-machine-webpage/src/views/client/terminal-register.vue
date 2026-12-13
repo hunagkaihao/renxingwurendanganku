@@ -6,7 +6,13 @@
     </header>
     <main class="sample-login-main">
       <section class="sample-login-card registration-card">
-        <span class="sample-login-badge">人员与特征管理</span>
+        <div class="registration-card-header">
+          <span class="sample-login-badge">人员与特征管理</span>
+          <button v-if="authorized" type="button" class="sample-login-back" @click="exitFullscreen">
+            <Icon type="md-contract" aria-hidden="true" /> 退出全屏
+          </button>
+        </div>
+        <p v-if="fullscreenNotice" class="sample-login-tip registration-fullscreen-notice" role="status">{{ fullscreenNotice }}</p>
         <h1>人员注册</h1>
         <p class="sample-login-description">选择已有人员或新增账号，再录入人脸、指静脉</p>
         <p v-if="!authorized && !errorMessage" role="status">正在验证管理员权限…</p>
@@ -55,7 +61,16 @@
                 <div class="registration-bindings">
                   <strong>当前特征绑定</strong>
                   <p v-if="!bindings.length">尚未绑定特征</p>
-                  <p v-for="binding in bindings" :key="binding.id">{{ binding.faceId ? '人脸 ' + binding.faceId : '指静脉 ' + binding.fingerId }} · {{ binding.isEnabled ? '已启用' : '未启用，需核查或继续录入' }}</p>
+                  <template v-for="binding in bindings">
+                    <div v-if="binding.faceId" :key="binding.id + '-face'" class="registration-binding-row">
+                      <span>人脸 {{ binding.faceId }} · {{ binding.isEnabled ? '已启用' : '未启用' }}</span>
+                      <button type="button" :disabled="busy" @click="deleteFeature(binding, 'face')">删除人脸</button>
+                    </div>
+                    <div v-if="binding.fingerId" :key="binding.id + '-vein'" class="registration-binding-row">
+                      <span>指静脉 {{ binding.fingerId }} · {{ binding.isEnabled ? '已启用' : '未启用' }}</span>
+                      <button type="button" :disabled="busy" @click="deleteFeature(binding, 'vein')">删除指静脉</button>
+                    </div>
+                  </template>
                   <button type="button" :disabled="busy" @click="refreshBindings">刷新绑定</button>
                 </div>
                 <div class="registration-tabs" role="tablist" aria-label="录入方式">
@@ -76,7 +91,7 @@
                   <p v-else>点击开始后，请根据本页面的实时提示操作，共采集六次。</p>
                   <p v-if="progressWarning" class="registration-progress-warning" role="status">{{ progressWarning }}</p>
                 </div>
-                <button type="button" class="sample-login-submit" :disabled="busy" @click="enroll">{{ busy ? '正在录入，请稍候…' : (method === 'face' ? '拍照录入人脸并绑定账号' : '开始六次指静脉录入并绑定账号') }}</button>
+                <button type="button" class="sample-login-submit" :disabled="busy" @click="enroll">{{ busy ? '正在处理，请稍候…' : (method === 'face' ? '拍照录入人脸并绑定账号' : '开始六次指静脉录入并绑定账号') }}</button>
               </template>
             </template>
           </div>
@@ -96,8 +111,8 @@ import AbpBase from '../../lib/abpbase';
 import Util from '../../lib/util';
 import AppConsts from '../../lib/appconst';
 import TerminalCameraPreview from './terminal-camera-preview.vue';
-import { RegistrationUser, RegistrationProgress, isTerminalAdmin, checkRegistrationAccess, searchRegistrationUsers, registrationRoles,
-  createRegistrationUser, registrationBindings, enrollRegistrationUser, registrationError, registrationUserError,
+import { RegistrationUser, RegistrationBinding, RegistrationProgress, isTerminalAdmin, checkRegistrationAccess, searchRegistrationUsers, registrationRoles,
+  createRegistrationUser, registrationBindings, deleteRegistrationFeature, enrollRegistrationUser, registrationError, registrationUserError,
   createRegistrationOperationId, registrationProgress } from '../../lib/terminal-registration';
 
 /** 管理员专用人员注册页，复用 WMS 账号和绑定，所有设备操作均经 WMS 授权后执行。 */
@@ -124,7 +139,7 @@ export default class TerminalRegister extends AbpBase {
   /** 当前选定账号的稳定 GUID。 */
   selectedUserId: string = '';
   /** 当前人员的绑定与未启用预留记录。 */
-  bindings: any[] = [];
+  bindings: RegistrationBinding[] = [];
   /** 新人员可分配的现有角色。 */
   roles: any[] = [];
   /** 新账号资料只保存在当前页面，创建成功或离开时清除密码。 */
@@ -137,6 +152,8 @@ export default class TerminalRegister extends AbpBase {
   errorMessage: string = '';
   /** 最近一次创建或录入的确认结果。 */
   successMessage: string = '';
+  /** 窗口无法通过网页全屏接口退出时显示浏览器操作提示。 */
+  fullscreenNotice: string = '';
   /** 设备返回的本次指静脉进度，只在原录入请求成功后展示绑定完成。 */
   veinProgress: RegistrationProgress | null = null;
   /** 进度查询故障单独提示，不中断仍在执行的设备录入。 */
@@ -275,6 +292,27 @@ export default class TerminalRegister extends AbpBase {
     try {
       const bindings = await registrationBindings(this.selectedUserId, this.request.token);
       if (!this.disposed) this.bindings = bindings;
+    } catch (error) { this.reportError(error); }
+    finally { this.busy = false; }
+  }
+
+  /** 二次确认后删除指定特征，设备失败时保留原列表。 */
+  async deleteFeature(binding: RegistrationBinding, method: 'face' | 'vein') {
+    if (!this.authorized || this.busy || !this.selectedUser) return;
+    const name = method === 'face' ? '人脸' : '指静脉';
+    const number = method === 'face' ? binding.faceId : binding.fingerId;
+    if (!number || !window.confirm(`删除 ${this.selectedUser.userName} 的${name} ${number}？删除后需要重新录入才能使用该特征登录。`)) return;
+
+    this.busy = true;
+    this.errorMessage = '';
+    this.successMessage = '';
+    try {
+      await deleteRegistrationFeature(this.selectedUserId, binding.id, method, this.request.token);
+      if (this.disposed) return;
+      this.bindings = this.bindings.map(item => item.id !== binding.id ? item : {
+        ...item, faceId: method === 'face' ? null : item.faceId, fingerId: method === 'vein' ? null : item.fingerId
+      }).filter(item => item.faceId || item.fingerId);
+      this.successMessage = `${name} ${number} 已删除。`;
     } catch (error) { this.reportError(error); }
     finally { this.busy = false; }
   }
@@ -421,6 +459,21 @@ export default class TerminalRegister extends AbpBase {
 
   /** 主动退出人员注册，清理工作由组件销毁钩子统一执行。 */
   back() { if (!this.busy) this.$router.replace({ name: 'client' }); }
+
+  /** 退出网页发起的全屏，保留当前人员注册会话和表单。 */
+  async exitFullscreen() {
+    if (!this.authorized) return;
+    this.fullscreenNotice = '';
+    if (!document.fullscreenElement || !document.exitFullscreen) {
+      this.fullscreenNotice = '若当前使用 F11 全屏，请先按 F11 退出。以后可从操作台点击「进入全屏」，再用此按钮退出。';
+      return;
+    }
+    try {
+      await document.exitFullscreen();
+    } catch {
+      this.fullscreenNotice = '浏览器未能退出全屏，请按 Esc 或 F11。';
+    }
+  }
 
   /** 离开页面清除管理员身份、敏感表单和迟到请求，防止下一位使用者继承管理会话。 */
   beforeDestroy() {
