@@ -520,6 +520,19 @@ export default class SampleWorkflow extends AbpBase {
     this.startPolling(); this.loadStations();
     if (this.direction === 'out') this.loadInventory();
   }
+  /** 等待登录页卸载和业务表单绘制后聚焦条码，保留用户已选中的控件。 */
+  mounted() {
+    this.$nextTick(() => {
+      window.requestAnimationFrame(() => {
+        if (!this.alive) return;
+        const active = document.activeElement;
+        if (active && active !== document.body && active !== document.documentElement) return;
+
+        const barcodeInput = this.$refs.barcode as HTMLInputElement | undefined;
+        if (barcodeInput && !barcodeInput.disabled) barcodeInput.focus();
+      });
+    });
+  }
   /** 取消迟到响应及定时器，避免离开页面后继续轮询或改变任务展示。 */
   beforeDestroy() {
     this.alive = false; clearTimeout(this.pollTimer); this.inventorySequence++;
