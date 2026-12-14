@@ -563,12 +563,7 @@ namespace WarehouseManagement.StockTasks
             if (!string.IsNullOrEmpty(selectedModel) && !CellManager.UsesRackStorageOrder(selectedModel))
                 throw new UserFriendlyException("留样类型必须为膜料 ML 或粒料 LL");
 
-            var model = box?.CellModel?.Trim();
-            if (string.IsNullOrEmpty(model))
-            {
-                var prefix = barcode.Length >= 2 ? barcode.Substring(0, 2).ToUpperInvariant() : null;
-                model = CellManager.UsesRackStorageOrder(prefix) ? prefix : selectedModel;
-            }
+            var model = MatchSampleDepositType(barcode, box?.CellModel) ?? selectedModel;
             if (string.IsNullOrEmpty(model))
                 throw new UserFriendlyException("无法从条码识别留样类型，请选择膜料或粒料");
             if (!string.IsNullOrEmpty(selectedModel) && selectedModel != model)
@@ -599,9 +594,29 @@ namespace WarehouseManagement.StockTasks
             return await _stockTaskRepository.UpdateAsync(task, true);
         }
 
+        /// <summary>优先使用登记规格，未登记规格时才从完整条码提取 ML 或 LL 前缀。</summary>
+        private static string MatchSampleDepositType(string barcode, string registeredModel)
+        {
+            if (!string.IsNullOrWhiteSpace(registeredModel))
+                return registeredModel.Trim();
+            var prefix = barcode.Length >= 2 ? barcode.Substring(0, 2).ToUpperInvariant() : null;
+            return CellManager.UsesRackStorageOrder(prefix) ? prefix : null;
+        }
+
+        /// <summary>读取条码匹配的膜料或粒料类型。无法匹配时返回空字符串，供操作员选择。</summary>
+        [Authorize]
+        public async Task<string> GetSampleDepositType(string materialBoxBarcode)
+        {
+            var barcode = materialBoxBarcode?.Trim();
+            if (string.IsNullOrEmpty(barcode)) return string.Empty;
+            var box = await _materialBoxRepository.FindByMaterialBoxcodeAsync(barcode);
+            var model = MatchSampleDepositType(barcode, box?.CellModel);
+            return CellManager.UsesRackStorageOrder(model) ? model : string.Empty;
+        }
+
         /// <summary>扫码后预约柜门和目标库位，确认空柜关闭后再请求 DB500 开锁。</summary>
         [Authorize]
-        public Task<StockTaskDto> BeginSampleDeposit(string materialBoxBarcode, string cellModel, string startStationCode = null, string endCellCode = null) =>
+        public Task<StockTaskDto> BeginSampleDeposit(string materialBoxBarcode, string cellModel = null, string startStationCode = null, string endCellCode = null) =>
             PrepareSampleDepositDoorAsync(materialBoxBarcode, cellModel, startStationCode, endCellCode, null);
 
         /// <summary>操作员确认后打开指定预约的柜门。已观察到开门的预约继续等待放料和关门。</summary>
@@ -617,8 +632,8 @@ namespace WarehouseManagement.StockTasks
             var model = cellModel?.Trim().ToUpperInvariant();
             var station = startStationCode?.Trim();
             var target = endCellCode?.Trim();
-            if (!reservedTaskId.HasValue && (string.IsNullOrWhiteSpace(barcode) || !CellManager.UsesRackStorageOrder(model)))
-                throw new UserFriendlyException("请输入完整物料条码并确认留样类型为膜料或粒料");
+            if (!reservedTaskId.HasValue && string.IsNullOrWhiteSpace(barcode))
+                throw new UserFriendlyException("请输入完整物料条码");
             if (!_wcsApiManager.WCSEnable || _wcsApiManager.WCSSimulation)
                 throw new UserFriendlyException("留样放料需要连接提供实际柜门反馈的 WCS");
 
@@ -651,6 +666,13 @@ namespace WarehouseManagement.StockTasks
                     }
                     else
                     {
+                        var matchedModel = MatchSampleDepositType(barcode, box?.CellModel);
+                        if (!string.IsNullOrEmpty(model) && matchedModel != null && model != matchedModel)
+                            throw new UserFriendlyException("所选留样类型与实物条码对应的类型不一致");
+                        model = matchedModel ?? model;
+                        if (!CellManager.UsesRackStorageOrder(model))
+                            throw new UserFriendlyException("留样类型无法匹配，请选择膜料或粒料");
+
                         var active = await _stockTaskRepository.GetListAsync(t => t.MaterialBoxBarcode == barcode &&
                             t.TaskTypeCode == TaskType.NPFullStockIn && t.TaskStatus != TaskStatus.Complete &&
                             t.TaskStatus != TaskStatus.Cancel && t.TaskStatus != TaskStatus.ExceptionComplete);

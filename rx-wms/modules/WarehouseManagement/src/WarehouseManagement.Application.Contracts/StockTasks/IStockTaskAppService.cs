@@ -55,7 +55,10 @@ namespace WarehouseManagement.StockTasks
         Task<bool> ScanAndDispatchToWCS(string materialBoxBarcode, string cellModel = null, string startStationCode = null, string endCellCode = null);
 
         /// <summary>预约留样位置并请求开门。</summary>
-        Task<StockTaskDto> BeginSampleDeposit(string materialBoxBarcode, string cellModel, string startStationCode = null, string endCellCode = null);
+        Task<StockTaskDto> BeginSampleDeposit(string materialBoxBarcode, string cellModel = null, string startStationCode = null, string endCellCode = null);
+
+        /// <summary>按条码查找膜料或粒料类型。</summary>
+        Task<string> GetSampleDepositType(string materialBoxBarcode);
 
         /// <summary>二次确认后打开指定留样预约的柜门。</summary>
         Task<StockTaskDto> OpenReservedSampleDoor(int taskId, string doorCode);
