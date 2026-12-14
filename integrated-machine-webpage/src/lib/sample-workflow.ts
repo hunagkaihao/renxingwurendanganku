@@ -244,6 +244,12 @@ export async function advanceSampleDeposit(taskId: number, cancelToken?: CancelT
     return sampleTask(response.data);
 }
 
+/** 取消尚未下发的留样预约并读取服务端确认后的状态。 */
+export async function cancelSampleDeposit(taskId: number, cancelToken?: CancelToken): Promise<SampleTask> {
+    const response = await Ajax.post('/api/StockTasks/sampleDeposit/cancel?taskId=' + taskId, {}, requestConfig(cancelToken));
+    return sampleTask(response.data);
+}
+
 /** 提交确认的预约号和柜门编码，供 WMS 核对预约当前所分配的柜门。 */
 export async function openReservedSampleDoor(taskId: number, doorCode: string, cancelToken?: CancelToken): Promise<SampleTask> {
     if (!Number.isInteger(taskId) || taskId <= 0) throw new Error('请选择有效的留样预约。');

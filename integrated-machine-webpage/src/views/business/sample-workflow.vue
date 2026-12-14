@@ -92,9 +92,14 @@
             <tbody><tr v-for="task in taskRows" :key="task.id" :class="{ 'workflow-selected': task.id === selectedTaskId }">
               <td>{{ task.id }}</td><td>{{ task.materialBarcode }}</td><td>{{ taskLabel(task) }}</td><td>{{ task.startCellCode || '待分配' }}</td><td>{{ task.endCellCode || '待分配' }}</td>
               <td><button type="button" :data-task-id="task.id" @click="selectTask(task)">查看进度</button></td>
-              <td v-if="direction === 'in'"><button v-if="canManuallyCreateDeposit(task)" type="button"
-                :disabled="wmsOnly || !tasksFresh || submitting || doorPending || !!manualDepositConfirmation"
-                @click="showManualDepositConfirmation(task)">手动创建留样任务</button></td>
+              <td v-if="direction === 'in'" class="workflow-row-actions">
+                <button v-if="canManuallyCreateDeposit(task)" type="button"
+                  :disabled="wmsOnly || !tasksFresh || submitting || doorPending || !!manualDepositConfirmation || !!cancelDepositConfirmation"
+                  @click="showManualDepositConfirmation(task)">手动创建留样任务</button>
+                <button v-if="canCancelDeposit(task)" type="button" class="cancel-deposit-button"
+                  :disabled="wmsOnly || !tasksFresh || submitting || doorPending || !!manualDepositConfirmation || !!cancelDepositConfirmation"
+                  @click="showCancelDepositConfirmation(task)">取消任务</button>
+              </td>
             </tr></tbody>
           </table>
         </div>
@@ -160,6 +165,19 @@
         </button>
       </div>
     </Modal>
+    <Modal :value="!!cancelDepositConfirmation" title="取消留样任务" :mask-closable="false" :closable="false"
+      :transfer="false" @on-cancel="closeCancelDepositConfirmation">
+      <template v-if="cancelDepositConfirmation">
+        <p>确认取消任务 {{ cancelDepositConfirmation.id }}（{{ cancelDepositConfirmation.materialBarcode }}）？</p>
+        <p v-if="cancelDepositConfirmation.sampleDepositPhase === 'AwaitingClose'">请先取出样品，并关好 {{ cancelDepositConfirmation.startCellCode }} 柜门。</p>
+        <p v-if="cancelDepositMessage" class="workflow-error" role="alert">{{ cancelDepositMessage }}</p>
+      </template>
+      <div slot="footer">
+        <button type="button" :disabled="cancelDepositPending" @click="closeCancelDepositConfirmation">返回</button>
+        <button type="button" class="cancel-deposit-button" :disabled="cancelDepositPending || !tasksFresh"
+          @click="confirmCancelDeposit">{{ cancelDepositPending ? '正在取消…' : '确认取消任务' }}</button>
+      </div>
+    </Modal>
     <Modal :value="!!manualDepositConfirmation" title="手动创建留样任务" :mask-closable="false" :closable="false"
       :transfer="false" @on-cancel="cancelManualDeposit">
       <template v-if="manualDepositConfirmation">
@@ -192,7 +210,7 @@ import TerminalKeyboard from '../client/terminal-keyboard.vue';
 import { typeTerminalKey } from '../../lib/terminal-keyboard';
 import { SampleTask, SampleCell, sampleBarcode, sampleTaskMatches, sampleTaskEnded,
   sampleTaskStep, sampleTaskLabel, readSampleTasks, readSampleTaskHistory, readSampleLocations, readSampleInventory,
-  beginSampleDeposit, readSampleDepositType, advanceSampleDeposit, openReservedSampleDoor, dispatchSampleOut, authorizeSampleDoor, sampleWorkflowError, readRetentionRefreshInterval, readSamplingRefreshInterval,
+  beginSampleDeposit, readSampleDepositType, advanceSampleDeposit, cancelSampleDeposit, openReservedSampleDoor, dispatchSampleOut, authorizeSampleDoor, sampleWorkflowError, readRetentionRefreshInterval, readSamplingRefreshInterval,
   sampleWindowRows } from '../../lib/sample-workflow';
 
 /** 四个终端路由共用真实 WMS 流程，避免旧接口、柜门编号及进度逻辑分叉。 */
@@ -254,6 +272,12 @@ export default class SampleWorkflow extends AbpBase {
   manualDepositPending = false;
   /** 手动创建未下发时的反馈。 */
   manualDepositMessage = '';
+  /** 等待取消确认的预约快照。 */
+  cancelDepositConfirmation: SampleTask | null = null;
+  /** 防止重复提交取消请求。 */
+  cancelDepositPending = false;
+  /** 取消请求未成功时在确认弹窗中展示的原因。 */
+  cancelDepositMessage = '';
   /** 按预约合并自动检查与手动请求，避免重复并发下发。 */
   private depositRequests = new Map<number, Promise<SampleTask>>();
   /** 已发送开门授权的任务编号，防止重复点击。 */
@@ -407,7 +431,8 @@ export default class SampleWorkflow extends AbpBase {
   }
   /** 留样卡片打开确认弹窗，取样卡片只进入原有任务查看。 */
   selectCabinetTask(task: SampleTask | null) {
-    if (!this.alive || !task || this.reservedDoorConfirmation || this.manualDepositConfirmation || !this.canSelectCabinetTask(task)) return;
+    if (!this.alive || !task || this.reservedDoorConfirmation || this.manualDepositConfirmation ||
+      this.cancelDepositConfirmation || !this.canSelectCabinetTask(task)) return;
     this.selectTask(task);
     if (this.direction === 'in') {
       this.closeKeyboard();
@@ -496,10 +521,54 @@ export default class SampleWorkflow extends AbpBase {
   canManuallyCreateDeposit(task: SampleTask): boolean {
     return this.direction === 'in' && task.taskStatusString === 'WaitingExecute' && task.sampleDepositPhase === 'AwaitingClose';
   }
+  /** 只为未下发且没有正在确认开门的留样预约提供取消入口。 */
+  canCancelDeposit(task: SampleTask): boolean {
+    return this.direction === 'in' && task.taskStatusString === 'WaitingExecute' &&
+      (!task.sampleDepositPhase || task.sampleDepositPhase === 'AwaitingClose');
+  }
+  /** 在确认弹窗中展示本次要取消的预约，暂缓该任务的本页自动检查。 */
+  showCancelDepositConfirmation(task: SampleTask) {
+    if (!this.alive || this.wmsOnly || !this.tasksFresh || this.submitting || this.doorPending ||
+      this.reservedDoorConfirmation || this.manualDepositConfirmation || this.cancelDepositConfirmation || !this.canCancelDeposit(task)) return;
+    this.closeKeyboard();
+    this.cancelDepositMessage = '';
+    this.cancelDepositConfirmation = { ...task };
+  }
+  /** 返回任务列表并恢复该预约的自动检查。 */
+  closeCancelDepositConfirmation() {
+    if (!this.cancelDepositPending) this.cancelDepositConfirmation = null;
+  }
+  /** 确认后由 WMS 核验并取消，收到取消状态后更新任务列表。 */
+  async confirmCancelDeposit() {
+    const confirmation = this.cancelDepositConfirmation;
+    if (!this.alive || this.wmsOnly || !this.tasksFresh || this.cancelDepositPending || !confirmation) return;
+    const current = this.tasks.find(task => task.id === confirmation.id);
+    if (!current || !this.canCancelDeposit(current)) {
+      this.cancelDepositMessage = '任务状态已变化，请重新查看。';
+      return;
+    }
+    this.cancelDepositPending = true;
+    this.cancelDepositMessage = '';
+    try {
+      const updated = await cancelSampleDeposit(confirmation.id, this.cancellation!.token);
+      if (!this.alive) return;
+      if (updated.taskStatusString !== 'Cancel') throw new Error('WMS 未确认任务已取消，请刷新核对。');
+      this.tasks = this.tasks.map(task => task.id === updated.id ? updated : task);
+      this.selectedTaskId = updated.id;
+      this.actionError = '';
+      this.notice = '留样任务 ' + updated.id + ' 已取消。';
+      this.cancelDepositConfirmation = null;
+      await this.refresh();
+    } catch (error) {
+      if (this.alive && !axios.isCancel(error)) this.cancelDepositMessage = sampleWorkflowError(error);
+    } finally {
+      if (this.alive) this.cancelDepositPending = false;
+    }
+  }
   /** 展示将要下发的预约、条码和柜门。 */
   showManualDepositConfirmation(task: SampleTask) {
     if (!this.alive || this.wmsOnly || !this.tasksFresh || this.submitting || this.doorPending ||
-      this.reservedDoorConfirmation || this.manualDepositConfirmation || !this.canManuallyCreateDeposit(task)) return;
+      this.reservedDoorConfirmation || this.manualDepositConfirmation || this.cancelDepositConfirmation || !this.canManuallyCreateDeposit(task)) return;
     this.selectedTaskId = task.id;
     this.closeKeyboard();
     this.manualDepositMessage = '';
@@ -545,7 +614,7 @@ export default class SampleWorkflow extends AbpBase {
     this.depositRequests.set(taskId, request);
     try {
       const updated = await request;
-      if (this.alive) this.tasks = this.tasks.map(item => item.id === updated.id ? updated : item);
+      if (this.alive) this.tasks = this.tasks.map(item => item.id === updated.id && item.taskStatusString !== 'Cancel' ? updated : item);
       return updated;
     } finally {
       this.depositRequests.delete(taskId);
@@ -557,6 +626,7 @@ export default class SampleWorkflow extends AbpBase {
       (task.sampleDepositPhase === 'AwaitingOpen' || task.sampleDepositPhase === 'AwaitingClose'));
     for (const task of pending) {
       if (!this.alive || this.submitting || this.doorPending) break;
+      if (task.id === (this.cancelDepositConfirmation && this.cancelDepositConfirmation.id)) continue;
       try {
         const updated = await this.requestDepositAdvance(task.id);
         if (!this.alive) return;
@@ -639,7 +709,7 @@ export default class SampleWorkflow extends AbpBase {
   }
   /** 只发送一次业务写请求，成功后查询真实任务；失败时不推进阶段。 */
   async submit() {
-    if (this.submitting || this.doorPending || this.reservedDoorConfirmation || this.manualDepositConfirmation ||
+    if (this.submitting || this.doorPending || this.reservedDoorConfirmation || this.manualDepositConfirmation || this.cancelDepositConfirmation ||
       this.wmsOnly || !this.tasksFresh || !this.alive) return;
     this.submitting = true; this.actionError = ''; this.notice = '';
     const barcode = sampleBarcode(this.barcode);
@@ -793,6 +863,8 @@ button[type='submit'] { background: #2465b2; color: white; }button:disabled { cu
 .workflow-notice { margin-top: 12px; padding: 12px 15px; background: #e7f3ed; border-radius: 8px; color: #285f4c; }
 .workflow-table-scroll { overflow-x: auto; margin-top: 12px; }table { width: 100%; border-collapse: collapse; text-align: left; }th, td { padding: 12px 10px; border-bottom: 1px solid #d2dce9; overflow-wrap: anywhere; }th { color: #425a77; white-space: nowrap; }
 .workflow-selected { background: #e2edf9; }.workflow-task-actions { margin-top: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; overflow-wrap: anywhere; }
+.workflow-row-actions button { margin: 2px 8px 2px 0; }
+.cancel-deposit-button { color: #a52c32; border-color: #d9a4a7; background: #fff0f0; }
 .workflow-pagination { display: flex; justify-content: flex-end; align-items: center; gap: 14px; margin-top: 12px; }
 .workflow-stations { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 16px; }.workflow-stations button { min-height: 116px; display: grid; align-content: center; gap: 5px; }
 .workflow-station-layer { margin-top: 18px; padding: 16px; border: 1px solid #c6d4e6; border-radius: 12px; background: #eef3fa; }

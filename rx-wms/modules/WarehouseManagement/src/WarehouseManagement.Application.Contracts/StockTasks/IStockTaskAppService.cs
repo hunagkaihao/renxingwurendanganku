@@ -65,6 +65,9 @@ namespace WarehouseManagement.StockTasks
 
         /// <summary>按柜门实测信号推进放料预约和正式入库。</summary>
         Task<StockTaskDto> AdvanceSampleDeposit(int taskId);
+
+        /// <summary>取消尚未下发的留样预约并释放预留点位。</summary>
+        Task<StockTaskDto> CancelSampleDeposit(int taskId);
         /// <summary>
         /// 档案入库分配库位
         /// </summary>

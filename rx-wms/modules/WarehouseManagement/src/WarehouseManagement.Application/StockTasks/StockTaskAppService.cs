@@ -792,6 +792,35 @@ namespace WarehouseManagement.StockTasks
             }
         }
 
+        /// <summary>仅取消尚未下发的留样预约，已打开过的柜门须关好并清空后才能释放点位。</summary>
+        [Authorize]
+        public async Task<StockTaskDto> CancelSampleDeposit(int taskId)
+        {
+            using var unit = _unitOfWorkManager.Begin(requiresNew: true, isTransactional: true,
+                isolationLevel: System.Data.IsolationLevel.Serializable);
+            var task = await _stockTaskRepository.FindByIdAsync(taskId);
+            if (task?.TaskTypeCode != TaskType.NPFullStockIn)
+                throw new UserFriendlyException("留样预约不存在");
+            if (task.TaskStatus == TaskStatus.Cancel)
+                return ObjectMapper.Map<StockTask, StockTaskDto>(task);
+            if (task.TaskStatus != TaskStatus.WaitingExecute ||
+                (task.SampleDepositPhase != null && task.SampleDepositPhase != "AwaitingClose"))
+                throw new UserFriendlyException("预约当前不能取消。请等待开门确认，或刷新核对是否已经下发。");
+
+            if (task.SampleDepositPhase == "AwaitingClose")
+            {
+                var signals = await ReadSampleDepositSignalsAsync(task);
+                if (signals.DoorState != true || signals.HasArchive != false)
+                    throw new UserFriendlyException("请取出柜门内的样品并确认柜门关到位后再取消预约");
+            }
+
+            var cancelled = await _stockTaskManagement.SetAsCancelAsync(task.Id);
+            await unit.CompleteAsync();
+            Log.Information("一体机留样预约已取消 | 预约={TaskId} 条码={Barcode} 柜门={Door} 库位={Target}",
+                cancelled.Id, cancelled.MaterialBoxBarcode, cancelled.StartCellCode, cancelled.EndCellCode);
+            return ObjectMapper.Map<StockTask, StockTaskDto>(cancelled);
+        }
+
         /// <summary>读取预约柜门的关门和有料信号，任一信号不可用时禁止推进。</summary>
         private async Task<WcsApiManager.DepositDoorState> ReadSampleDepositSignalsAsync(StockTask task)
         {
