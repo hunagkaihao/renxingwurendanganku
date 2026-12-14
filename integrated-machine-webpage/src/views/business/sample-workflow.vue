@@ -95,10 +95,13 @@
         <p v-if="readError" class="workflow-error" role="alert">{{ readError }} 当前显示上次查询结果，设备操作暂不可用。</p>
         <p v-if="refreshConfigError" class="workflow-hint" role="status">{{ refreshConfigError }}</p>
         <div v-if="tasks.length" class="workflow-table-scroll">
-          <table><thead><tr><th>任务号</th><th>实物条码</th><th>状态</th><th>起点</th><th>终点</th><th>查看</th></tr></thead>
+          <table><thead><tr><th>任务号</th><th>实物条码</th><th>状态</th><th>起点</th><th>终点</th><th>查看</th><th v-if="direction === 'in'">操作</th></tr></thead>
             <tbody><tr v-for="task in taskRows" :key="task.id" :class="{ 'workflow-selected': task.id === selectedTaskId }">
               <td>{{ task.id }}</td><td>{{ task.materialBarcode }}</td><td>{{ taskLabel(task) }}</td><td>{{ task.startCellCode || '待分配' }}</td><td>{{ task.endCellCode || '待分配' }}</td>
               <td><button type="button" :data-task-id="task.id" @click="selectTask(task)">查看进度</button></td>
+              <td v-if="direction === 'in'"><button v-if="canManuallyCreateDeposit(task)" type="button"
+                :disabled="wmsOnly || !tasksFresh || submitting || doorPending || !!manualDepositConfirmation"
+                @click="showManualDepositConfirmation(task)">手动创建留样任务</button></td>
             </tr></tbody>
           </table>
         </div>
@@ -162,6 +165,23 @@
         <button type="button" class="reserved-door-confirm" :disabled="!canConfirmReservedDoor" @click="confirmReservedDoorOpen">
           {{ doorPending ? '正在请求…' : '确认开门' }}
         </button>
+      </div>
+    </Modal>
+    <Modal :value="!!manualDepositConfirmation" title="手动创建留样任务" :mask-closable="false" :closable="false"
+      :transfer="false" @on-cancel="cancelManualDeposit">
+      <template v-if="manualDepositConfirmation">
+        <dl class="reserved-door-details">
+          <dt>预约任务</dt><dd>{{ manualDepositConfirmation.id }}</dd>
+          <dt>物料条码</dt><dd>{{ manualDepositConfirmation.materialBarcode }}</dd>
+          <dt>柜门</dt><dd>{{ manualDepositConfirmation.startCellCode }}</dd>
+        </dl>
+        <p>确认后立即检查关门到位和窗口有料信号，符合条件时下发入库。</p>
+        <p v-if="manualDepositMessage" class="workflow-error" role="alert">{{ manualDepositMessage }}</p>
+      </template>
+      <div slot="footer">
+        <button type="button" :disabled="manualDepositPending" @click="cancelManualDeposit">取消</button>
+        <button type="button" class="reserved-door-confirm" :disabled="manualDepositPending || !tasksFresh"
+          @click="confirmManualDeposit">{{ manualDepositPending ? '正在检查…' : '确认创建' }}</button>
       </div>
     </Modal>
   </div>
@@ -230,6 +250,14 @@ export default class SampleWorkflow extends AbpBase {
   reservedDoorConfirmation: SampleTask | null = null;
   /** 确认弹窗内提示的开门失败原因。 */
   reservedDoorError = '';
+  /** 操作人手动确认时的预约快照。 */
+  manualDepositConfirmation: SampleTask | null = null;
+  /** 手动检查并下发的请求状态。 */
+  manualDepositPending = false;
+  /** 手动创建未下发时的反馈。 */
+  manualDepositMessage = '';
+  /** 按预约合并自动检查与手动请求，避免重复并发下发。 */
+  private depositRequests = new Map<number, Promise<SampleTask>>();
   /** 已发送开门授权的任务编号，防止重复点击。 */
   authorizedDoorIds: number[] = [];
   /** 任务清单加载标记。 */
@@ -367,7 +395,7 @@ export default class SampleWorkflow extends AbpBase {
   }
   /** 留样卡片打开确认弹窗，取样卡片只进入原有任务查看。 */
   selectCabinetTask(task: SampleTask | null) {
-    if (!this.alive || !task || this.reservedDoorConfirmation || !this.canSelectCabinetTask(task)) return;
+    if (!this.alive || !task || this.reservedDoorConfirmation || this.manualDepositConfirmation || !this.canSelectCabinetTask(task)) return;
     this.selectTask(task);
     if (this.direction === 'in') {
       this.closeKeyboard();
@@ -452,6 +480,65 @@ export default class SampleWorkflow extends AbpBase {
     await this.loadTasks();
     if (this.alive) this.pollTimer = setTimeout(() => this.poll(), this.direction === 'in' ? this.retentionRefreshInterval : this.samplingRefreshInterval);
   }
+  /** 已观察到开门的待执行预约可以手动触发复查。 */
+  canManuallyCreateDeposit(task: SampleTask): boolean {
+    return this.direction === 'in' && task.taskStatusString === 'WaitingExecute' && task.sampleDepositPhase === 'AwaitingClose';
+  }
+  /** 展示将要下发的预约、条码和柜门。 */
+  showManualDepositConfirmation(task: SampleTask) {
+    if (!this.alive || this.wmsOnly || !this.tasksFresh || this.submitting || this.doorPending ||
+      this.reservedDoorConfirmation || this.manualDepositConfirmation || !this.canManuallyCreateDeposit(task)) return;
+    this.selectedTaskId = task.id;
+    this.closeKeyboard();
+    this.manualDepositMessage = '';
+    this.manualDepositConfirmation = { ...task };
+  }
+  /** 关闭确认弹窗，保留预约和自动轮询。 */
+  cancelManualDeposit() {
+    if (!this.manualDepositPending) this.manualDepositConfirmation = null;
+  }
+  /** 复用自动下发的服务端校验，直接检查当前预约的 PLC 反馈。 */
+  async confirmManualDeposit() {
+    const confirmation = this.manualDepositConfirmation;
+    if (!this.alive || this.wmsOnly || !this.tasksFresh || !confirmation || this.manualDepositPending) return;
+    const current = this.tasks.find(task => task.id === confirmation.id &&
+      task.startCellCode === confirmation.startCellCode && task.materialBarcode === confirmation.materialBarcode);
+    if (!current || !this.canManuallyCreateDeposit(current)) {
+      this.manualDepositMessage = '预约状态已变化，请重新查看任务。';
+      return;
+    }
+    this.manualDepositPending = true;
+    this.manualDepositMessage = '';
+    try {
+      const task = await this.requestDepositAdvance(current.id);
+      if (!this.alive) return;
+      if (task.taskStatusString === 'WaitingExecute') {
+        this.manualDepositMessage = task.sampleDepositDoorClosed === false ? '柜门未关到位，请关好柜门。' :
+          task.sampleDepositHasArchive === false ? '窗口传感器未检测到样品，任务未下发。' : '设备信号待确认，任务未下发。';
+      } else {
+        this.manualDepositConfirmation = null;
+        this.notice = '留样任务 ' + task.id + ' · ' + sampleTaskLabel(task);
+      }
+    } catch (error) {
+      if (this.alive && !axios.isCancel(error)) this.manualDepositMessage = sampleWorkflowError(error);
+    } finally {
+      if (this.alive) this.manualDepositPending = false;
+    }
+  }
+  /** 复用同一预约的在途请求，并以最新服务端结果更新任务行。 */
+  private async requestDepositAdvance(taskId: number): Promise<SampleTask> {
+    const running = this.depositRequests.get(taskId);
+    if (running) return running;
+    const request = advanceSampleDeposit(taskId, this.cancellation!.token);
+    this.depositRequests.set(taskId, request);
+    try {
+      const updated = await request;
+      if (this.alive) this.tasks = this.tasks.map(item => item.id === updated.id ? updated : item);
+      return updated;
+    } finally {
+      this.depositRequests.delete(taskId);
+    }
+  }
   /** 检查所有正在放料的预约，切换查看对象不影响其他柜门的自动下发。 */
   async checkDeposit() {
     const pending = this.tasks.filter(task => task.taskStatusString === 'WaitingExecute' &&
@@ -459,9 +546,8 @@ export default class SampleWorkflow extends AbpBase {
     for (const task of pending) {
       if (!this.alive || this.submitting || this.doorPending) break;
       try {
-        const updated = await advanceSampleDeposit(task.id, this.cancellation!.token);
+        const updated = await this.requestDepositAdvance(task.id);
         if (!this.alive) return;
-        this.tasks = this.tasks.map(item => item.id === updated.id ? updated : item);
         if (this.selectedTaskId === updated.id) {
           if (this.depositErrorTaskId === task.id) {
             this.depositErrorTaskId = null;
@@ -542,7 +628,8 @@ export default class SampleWorkflow extends AbpBase {
   }
   /** 只发送一次业务写请求，成功后查询真实任务；失败时不推进阶段。 */
   async submit() {
-    if (this.submitting || this.doorPending || this.reservedDoorConfirmation || this.wmsOnly || !this.tasksFresh || !this.alive) return;
+    if (this.submitting || this.doorPending || this.reservedDoorConfirmation || this.manualDepositConfirmation ||
+      this.wmsOnly || !this.tasksFresh || !this.alive) return;
     this.submitting = true; this.actionError = ''; this.notice = '';
     const barcode = sampleBarcode(this.barcode);
     try {
