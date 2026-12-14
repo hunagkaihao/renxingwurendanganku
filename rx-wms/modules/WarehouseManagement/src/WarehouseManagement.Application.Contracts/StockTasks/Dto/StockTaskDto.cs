@@ -11,6 +11,12 @@ namespace WarehouseManagement.StockTasks.Dto
         /// <summary>一体机放料阶段。普通任务不包含该阶段。</summary>
         public string SampleDepositPhase { get; set; }
 
+        /// <summary>本次放料检查的关门到位信号，未读取时为空。</summary>
+        public bool? SampleDepositDoorClosed { get; set; }
+
+        /// <summary>本次放料检查的窗口有料信号，未读取时为空。</summary>
+        public bool? SampleDepositHasArchive { get; set; }
+
         private TaskType _taskType;
         private TaskStatus _taskStatus;
         

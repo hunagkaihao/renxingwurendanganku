@@ -104,8 +104,8 @@
         <p v-else class="workflow-hint">{{ loading ? '正在读取任务…' : '暂无' + operation + '任务' }}</p>
         <div v-if="selectedTask" class="workflow-task-actions">
           <span>当前任务：{{ selectedTask.id }} · {{ selectedTask.materialBarcode }}</span>
-          <button v-if="direction === 'in' && selectedTask.taskStatusString === 'WaitingExecute'" type="button"
-            :disabled="wmsOnly || !tasksFresh || submitting" @click="dispatchReservation">下发此预约</button>
+          <button v-if="direction === 'in' && selectedTask.taskStatusString === 'WaitingExecute' && !selectedTask.sampleDepositPhase" type="button"
+            :disabled="!canSelectCabinetTask(selectedTask)" @click="selectCabinetTask(selectedTask)">打开预约柜门</button>
           <button v-if="canOpenDoor" type="button" data-testid="open-task-door" :disabled="doorPending || submitting"
             @click="openDoor">{{ doorPending ? '正在发送…' : '请求打开当前任务柜门' }}</button>
         </div>
@@ -451,26 +451,35 @@ export default class SampleWorkflow extends AbpBase {
     await this.loadTasks();
     if (this.alive) this.pollTimer = setTimeout(() => this.poll(), this.direction === 'in' ? this.retentionRefreshInterval : this.samplingRefreshInterval);
   }
-  /** 等待 WMS 确认先开门，再关门且有料。离开页面后停止检查。 */
+  /** 检查所有正在放料的预约，切换查看对象不影响其他柜门的自动下发。 */
   async checkDeposit() {
-    const task = this.selectedTask;
-    if (!this.submitting && !this.doorPending && this.tasksFresh && task && task.taskStatusString === 'WaitingExecute' &&
-      ['AwaitingOpen', 'AwaitingClose'].indexOf(task.sampleDepositPhase || '') >= 0) {
+    const pending = this.tasks.filter(task => task.taskStatusString === 'WaitingExecute' &&
+      (task.sampleDepositPhase === 'AwaitingOpen' || task.sampleDepositPhase === 'AwaitingClose'));
+    for (const task of pending) {
+      if (!this.alive || this.submitting || this.doorPending) break;
       try {
         const updated = await advanceSampleDeposit(task.id, this.cancellation!.token);
         if (!this.alive) return;
         this.tasks = this.tasks.map(item => item.id === updated.id ? updated : item);
-        if (this.depositErrorTaskId === task.id) {
-          this.depositErrorTaskId = null;
-          this.actionError = '';
-        }
         if (this.selectedTaskId === updated.id) {
+          if (this.depositErrorTaskId === task.id) {
+            this.depositErrorTaskId = null;
+            this.actionError = '';
+          }
           if (updated.taskStatusString !== 'WaitingExecute') this.notice = '留样入库任务已下发，正在等待设备执行。';
+          else if (updated.sampleDepositPhase === 'AwaitingClose' && updated.sampleDepositDoorClosed === true &&
+            updated.sampleDepositHasArchive === false) {
+            this.notice = '柜门 ' + updated.startCellCode + ' 已关到位，窗口传感器未检测到样品，等待有料信号。';
+          }
+          else if (updated.sampleDepositPhase === 'AwaitingClose' && updated.sampleDepositHasArchive === true &&
+            updated.sampleDepositDoorClosed === false) {
+            this.notice = '柜门 ' + updated.startCellCode + ' 已检测到样品，等待关门到位。';
+          }
           else if (updated.sampleDepositPhase === 'AwaitingClose') this.notice = '请将样品放入 ' + updated.startCellCode + ' 柜门并关好。';
           else this.notice = '已预约柜门 ' + updated.startCellCode + '，等待柜门打开。';
         }
       } catch (error) {
-        if (this.alive && !axios.isCancel(error)) {
+        if (this.alive && this.selectedTaskId === task.id && !axios.isCancel(error)) {
           this.depositErrorTaskId = task.id;
           this.actionError = sampleWorkflowError(error);
         }
@@ -515,15 +524,6 @@ export default class SampleWorkflow extends AbpBase {
     } finally {
       if (this.alive) { this.submitting = false; this.creatingReservation = false; }
     }
-  }
-  /** 选择已有预约后使用相同的完整条码扫码流程下发。 */
-  async dispatchReservation() {
-    if (!this.selectedTask) return;
-    this.barcode = this.selectedTask.materialBarcode;
-    this.inboundCellModel = '';
-    this.stationCode = '';
-    this.inboundCellCode = '';
-    await this.submit();
   }
   /** 扫码枪发出回车表示条码录入完成，使用当前所选柜门提交留样。 */
   async submitScannedBarcode(event: KeyboardEvent) {

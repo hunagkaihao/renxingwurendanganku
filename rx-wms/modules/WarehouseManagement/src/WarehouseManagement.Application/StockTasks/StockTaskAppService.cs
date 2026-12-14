@@ -719,6 +719,7 @@ namespace WarehouseManagement.StockTasks
         {
             StockTask task = null;
             StockOrderCreateDto order = null;
+            WcsApiManager.DepositDoorState signals = null;
             try
             {
                 using (var unit = _unitOfWorkManager.Begin(requiresNew: true, isTransactional: true,
@@ -730,22 +731,22 @@ namespace WarehouseManagement.StockTasks
                     if (task.TaskStatus != TaskStatus.WaitingExecute)
                         return ObjectMapper.Map<StockTask, StockTaskDto>(task);
 
-                    var signals = await ReadSampleDepositSignalsAsync(task);
-                    if (task.SampleDepositPhase == "AwaitingOpen" && signals.DoorState == false)
-                    {
-                        task.SampleDepositPhase = "AwaitingClose";
-                        await _stockTaskRepository.UpdateAsync(task, true);
-                        await unit.CompleteAsync();
-                        Log.Information("留样柜门已打开，等待放料关门 | 预约={TaskId} 条码={Barcode} 柜门={Door} 有料={HasArchive}",
-                            task.Id, task.MaterialBoxBarcode, task.StartCellCode, signals.HasArchive);
-                    }
-                    else if (task.SampleDepositPhase == "AwaitingClose" && signals.DoorState == true && signals.HasArchive == true)
+                    signals = await ReadSampleDepositSignalsAsync(task);
+                    if (task.SampleDepositPhase == "AwaitingClose" && signals.DoorState == true && signals.HasArchive == true)
                     {
                         task.SampleDepositPhase = StockTask.SampleDepositReady;
                         order = await _stockTaskManagement.PrepareWcsStockOrderAsync(task.Id);
                         await unit.CompleteAsync();
                         Log.Information("留样柜门已关且窗口有料，准备下发入库单 | 预约={TaskId} 订单={OrderCode} 条码={Barcode} 柜门={Door} 库位={Target}",
                             task.Id, order.OrderCode, task.MaterialBoxBarcode, task.StartCellCode, task.EndCellCode);
+                    }
+                    else if (task.SampleDepositPhase == "AwaitingOpen" && signals.DoorState == false)
+                    {
+                        task.SampleDepositPhase = "AwaitingClose";
+                        await _stockTaskRepository.UpdateAsync(task, true);
+                        await unit.CompleteAsync();
+                        Log.Information("留样柜门已打开，等待放料关门 | 预约={TaskId} 条码={Barcode} 柜门={Door} 有料={HasArchive}",
+                            task.Id, task.MaterialBoxBarcode, task.StartCellCode, signals.HasArchive);
                     }
                 }
 
@@ -756,7 +757,10 @@ namespace WarehouseManagement.StockTasks
                     Log.Information("WCS 已确认留样入库单 | 预约={TaskId} 订单={OrderCode} 柜门={Door} 库位={Target}",
                         task.Id, order.OrderCode, task.StartCellCode, task.EndCellCode);
                 }
-                return ObjectMapper.Map<StockTask, StockTaskDto>(task);
+                var result = ObjectMapper.Map<StockTask, StockTaskDto>(task);
+                result.SampleDepositDoorClosed = signals?.DoorState;
+                result.SampleDepositHasArchive = signals?.HasArchive;
+                return result;
             }
             catch (Exception ex)
             {

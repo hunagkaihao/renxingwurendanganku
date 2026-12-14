@@ -20,6 +20,10 @@ export interface SampleTask {
     endCellCode: string;
     /** 放料预约等待开门、等待关门或已满足下发条件。 */
     sampleDepositPhase?: string;
+    /** 当前放料检查读取到的关门到位信号。 */
+    sampleDepositDoorClosed?: boolean;
+    /** 当前放料检查读取到的窗口有料信号。 */
+    sampleDepositHasArchive?: boolean;
 }
 
 /** 库位接口返回的柜门或在库样品；柜门 ID 和编码均取自服务端。 */
@@ -108,7 +112,9 @@ export function sampleTask(value: any): SampleTask {
         taskStatusString: value.taskStatusString || statusNames[value.taskStatus] || 'Unknown',
         startCellCode: value.startCellCode || '',
         endCellCode: value.endCellCode || '',
-        ...(value.sampleDepositPhase ? { sampleDepositPhase: value.sampleDepositPhase } : {})
+        ...(value.sampleDepositPhase ? { sampleDepositPhase: value.sampleDepositPhase } : {}),
+        ...(typeof value.sampleDepositDoorClosed === 'boolean' ? { sampleDepositDoorClosed: value.sampleDepositDoorClosed } : {}),
+        ...(typeof value.sampleDepositHasArchive === 'boolean' ? { sampleDepositHasArchive: value.sampleDepositHasArchive } : {})
     };
 }
 
