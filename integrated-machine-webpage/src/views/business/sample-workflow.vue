@@ -669,8 +669,13 @@ export default class SampleWorkflow extends AbpBase {
       }
       if (!this.alive) return;
       this.stationCode = '';
-      if (this.direction === 'in') { this.awaitingBarcode = barcode; this.inboundCellModel = ''; this.inboundCellParts = ['', '', '', '', '']; }
-      else this.notice = this.operation + '任务已受理，正在读取实际进度。';
+      if (this.direction === 'in') {
+        this.awaitingBarcode = barcode;
+        this.barcode = '';
+        this.inboundTypeMatch = { barcode: '', model: '' };
+        this.inboundCellModel = '';
+        this.inboundCellParts = ['', '', '', '', ''];
+      } else this.notice = this.operation + '任务已受理，正在读取实际进度。';
       await this.loadTasks(true);
       if (this.direction === 'out' && this.alive) await this.loadInventory();
     } catch (error) {
