@@ -8,6 +8,9 @@ namespace WarehouseManagement.StockTasks.Dto
 {
     public class StockTaskDto : AuditedEntityDto<int>
     {
+        /// <summary>一体机放料阶段。普通任务不包含该阶段。</summary>
+        public string SampleDepositPhase { get; set; }
+
         private TaskType _taskType;
         private TaskStatus _taskStatus;
         

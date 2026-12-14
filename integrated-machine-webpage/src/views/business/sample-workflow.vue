@@ -47,17 +47,17 @@
               </option>
             </select>
           </label>
-          <label>完整物料条码
-            <input id="sample-barcode" ref="barcode" v-model="barcode" autocomplete="off" :disabled="submitting || wmsOnly"
-              @click.stop="keyboardField = 'barcode'" @input="inboundCellModel = ''" @keydown.enter="submitScannedBarcode"
-              :placeholder="direction === 'in' ? '请扫描或输入完整实物条码' : '扫描条码，或在下方选择在库样品'" />
-          </label>
-          <label v-if="direction === 'in' && !hasSampleTypePrefix">留样类型
-            <select v-model="inboundCellModel" :disabled="submitting || wmsOnly">
-              <option value="">沿用已登记类型</option>
+          <label v-if="direction === 'in'">留样类型
+            <select v-model="inboundCellModel" required :disabled="submitting || wmsOnly">
+              <option value="" disabled>请选择膜料或粒料</option>
               <option value="ML">膜料</option>
               <option value="LL">粒料</option>
             </select>
+          </label>
+          <label>完整物料条码
+            <input id="sample-barcode" ref="barcode" v-model="barcode" autocomplete="off" :disabled="submitting || wmsOnly"
+              @click.stop="keyboardField = 'barcode'" @keydown.enter="submitScannedBarcode"
+              :placeholder="direction === 'in' ? '请扫描或输入完整实物条码' : '扫描条码，或在下方选择在库样品'" />
           </label>
           <label v-if="direction === 'out'">库位（选填，列-面-层-节-位）
             <input id="sample-cell" ref="cellCode" v-model="cellCode" autocomplete="off" :disabled="submitting || wmsOnly"
@@ -79,12 +79,12 @@
             </datalist>
           </label>
           <button type="submit" data-testid="submit-sample" :disabled="submitting || wmsOnly || !tasksFresh">
-            {{ submitting ? '正在提交…' : (direction === 'in' ? '确认留样' : '下发取样任务') }}
+            {{ submitting ? '正在提交…' : (direction === 'in' ? '预约并开门' : '下发取样任务') }}
           </button>
         </form>
         <TerminalKeyboard v-if="keyboardField && keyboardField !== 'inventoryFilter'"
           :disabled="submitting || wmsOnly" @click.native.stop @type-key="typeKey" />
-        <p class="workflow-hint">{{ direction === 'in' ? '扫码后按回车，或手输条码后点击确认留样。柜门和库位留空时自动分配；新条码无 ML 或 LL 前缀时请选择留样类型。' : '物料条码与库位至少填写一个；同时填写时必须对应同一实物。' }}</p>
+        <p class="workflow-hint">{{ direction === 'in' ? '扫码并确认类型后预约开门。将样品放入分配的柜门并关好，检测到物料后自动下发入库。' : '物料条码与库位至少填写一个；同时填写时必须对应同一实物。' }}</p>
         <p v-if="actionError" class="workflow-error" role="alert" data-testid="action-error">{{ actionError }}</p>
         <p v-if="notice" class="workflow-notice" role="status">{{ notice }}</p>
       </section>
@@ -133,17 +133,36 @@
       <section class="workflow-panel" aria-label="柜门任务">
         <p v-if="stationError" class="workflow-error" role="alert">{{ stationError }}</p>
         <sample-cabinets :operation="operation" :rows="stationWindowRows" :read-only="wmsOnly"
-          :selected-task-id="selectedTaskId" :task-for-station="taskForStation" @select-task="selectTask" />
+          :selected-task-id="selectedTaskId" :task-for-station="taskForStation" :can-select-task="canSelectCabinetTask"
+          @select-task="selectCabinetTask" />
         <section v-if="!wmsOnly && otherStations.length" class="workflow-station-layer">
           <header class="workflow-section-title"><h3>其他已配置柜门</h3><span>{{ otherStations.length }} 个</span></header>
           <div class="workflow-stations"><button v-for="station in otherStations" :key="station.id" type="button"
-            :disabled="!taskForStation(station)" @click="selectTask(taskForStation(station))">
+            :disabled="!canSelectCabinetTask(taskForStation(station))" @click="selectCabinetTask(taskForStation(station))">
             <strong>{{ station.cellName || station.cellCode }}</strong><span>{{ station.cellCode }}</span>
             <small>{{ taskForStation(station) ? taskLabel(taskForStation(station)) : (station.runStatus === 'Enable' ? '当前无任务' : '暂不可用') }}</small>
           </button></div>
         </section>
       </section>
     </main>
+    <Modal :value="!!reservedDoorConfirmation" title="确认打开预约柜门" :mask-closable="false" :closable="false"
+      :transfer="false" @on-cancel="cancelReservedDoorOpen">
+      <template v-if="reservedDoorConfirmation">
+        <p>是否打开 {{ reservedDoorConfirmation.startCellCode }} 柜门？</p>
+        <dl class="reserved-door-details">
+          <dt>预约任务</dt><dd>{{ reservedDoorConfirmation.id }}</dd>
+          <dt>物料条码</dt><dd>{{ reservedDoorConfirmation.materialBarcode }}</dd>
+        </dl>
+        <p v-if="reservedDoorError" class="workflow-error" role="alert">{{ reservedDoorError }}</p>
+        <p v-else-if="!canConfirmReservedDoor && !doorPending" class="workflow-error" role="alert">预约状态已变化，请重新查看。</p>
+      </template>
+      <div slot="footer">
+        <button type="button" :disabled="doorPending" @click="cancelReservedDoorOpen">取消</button>
+        <button type="button" class="reserved-door-confirm" :disabled="!canConfirmReservedDoor" @click="confirmReservedDoorOpen">
+          {{ doorPending ? '正在请求…' : '确认开门' }}
+        </button>
+      </div>
+    </Modal>
   </div>
 </template>
 
@@ -158,24 +177,22 @@ import SampleCabinets from './stockin/sample-cabinets.vue';
 import TerminalKeyboard from '../client/terminal-keyboard.vue';
 import { typeTerminalKey } from '../../lib/terminal-keyboard';
 import { isTerminalAdmin } from '../../lib/terminal-registration';
-import { SampleDirection, SampleTask, SampleCell, sampleBarcode, sampleTaskMatches, sampleTaskEnded,
+import { SampleTask, SampleCell, sampleBarcode, sampleTaskMatches, sampleTaskEnded,
   sampleTaskStep, sampleTaskLabel, readSampleTasks, readSampleTaskHistory, readSampleLocations, readSampleInventory,
-  dispatchSampleIn, dispatchSampleOut, authorizeSampleDoor, sampleWorkflowError, readRetentionRefreshInterval, readSamplingRefreshInterval,
+  beginSampleDeposit, advanceSampleDeposit, openReservedSampleDoor, dispatchSampleOut, authorizeSampleDoor, sampleWorkflowError, readRetentionRefreshInterval, readSamplingRefreshInterval,
   SampleReservation, createSampleReservation, sampleWindowRows } from '../../lib/sample-workflow';
 
 /** 四个终端路由共用真实 WMS 流程，避免旧接口、柜门编号及进度逻辑分叉。 */
 @Component({ components: { SampleCabinets, TerminalKeyboard } })
 export default class SampleWorkflow extends AbpBase {
   /** 当前路由对应留样或取样。 */
-  @Prop({ type: String, required: true }) direction!: SampleDirection;
+  @Prop({ type: String, required: true }) direction!: 'in' | 'out';
   /** 沿用仅 WMS 模式的设备隔离，查询仍使用当前接口。 */
   wmsOnly = AppConsts.wmsOnly;
   /** 原样保存扫码输入，仅提交时去除前后空白。 */
   barcode = '';
-  /** 首次扫描无规格前缀的条码时，使用操作人选择的类型。 */
+  /** 每次留样由操作人确认膜料或粒料。 */
   inboundCellModel: 'ML' | 'LL' | '' = '';
-  /** ML、LL 前缀由 WMS 自动识别，无需额外选择。 */
-  get hasSampleTypePrefix() { return /^(ML|LL)/i.test(sampleBarcode(this.barcode)); }
   /** 管理员预约表单，独立于扫码输入，避免查询或扫码覆盖正在填写的内容。 */
   reservation: SampleReservation = { materialBarcode: '', materialCode: '', materialCreateTime: '', startCellCode: '', endCellCode: '' };
   /** datetime-local 输入保留本地时间，不转换成 UTC。 */
@@ -208,6 +225,10 @@ export default class SampleWorkflow extends AbpBase {
   submitting = false;
   /** 开门请求互斥标记。 */
   doorPending = false;
+  /** 二次确认展示的预约快照，保留操作人点击时的柜门和条码。 */
+  reservedDoorConfirmation: SampleTask | null = null;
+  /** 确认弹窗内提示的开门失败原因。 */
+  reservedDoorError = '';
   /** 已发送开门授权的任务编号，防止重复点击。 */
   authorizedDoorIds: number[] = [];
   /** 任务清单加载标记。 */
@@ -240,6 +261,10 @@ export default class SampleWorkflow extends AbpBase {
   private cancellation: CancelTokenSource | null = null;
   /** 递归定时器，只在上轮查询完成后启动。 */
   private pollTimer: any = null;
+  /** 放料期间独立检查当前柜门，避免业务任务的低频轮询漏过开门。 */
+  private depositTimer: any = null;
+  /** 上次放料检查出错的任务编号，用于信号恢复时清除同一任务的提示。 */
+  private depositErrorTaskId: number | null = null;
   /** 留样任务刷新间隔，单位毫秒；读取配置前或失败时默认 60 秒。 */
   retentionRefreshInterval = 60000;
   /** 取样任务刷新间隔，单位毫秒；读取配置前或失败时默认 60 秒。 */
@@ -322,6 +347,57 @@ export default class SampleWorkflow extends AbpBase {
     return this.tasks.find(task => !sampleTaskEnded(task) &&
       (this.direction === 'in' ? task.startCellCode : task.endCellCode) === station.cellCode) || null;
   }
+  /** 留样仅接受有实体柜门、尚待执行的有效预约，取样仍可查看柜门活动任务。 */
+  canSelectCabinetTask(task: SampleTask | null): boolean {
+    if (!task) return false;
+    if (this.direction === 'out') return true;
+    return !this.wmsOnly && this.tasksFresh && !this.submitting && !this.doorPending &&
+      sampleTaskMatches(task, 'in') && task.taskStatusString === 'WaitingExecute' &&
+      !!task.materialBarcode && /^120(?:0[1-9]|1\d|2[0-2])$/.test(task.startCellCode) &&
+      (!task.sampleDepositPhase || task.sampleDepositPhase === 'AwaitingOpen');
+  }
+  /** 从最新任务中复核弹窗对应的预约、柜门和条码。 */
+  get canConfirmReservedDoor(): boolean {
+    const confirmation = this.reservedDoorConfirmation;
+    if (!this.alive || this.direction !== 'in' || !confirmation) return false;
+    const current = this.tasks.find(task => task.id === confirmation.id &&
+      task.startCellCode === confirmation.startCellCode && task.materialBarcode === confirmation.materialBarcode);
+    return this.canSelectCabinetTask(current || null);
+  }
+  /** 留样卡片打开确认弹窗，取样卡片只进入原有任务查看。 */
+  selectCabinetTask(task: SampleTask | null) {
+    if (!this.alive || !task || this.reservedDoorConfirmation || !this.canSelectCabinetTask(task)) return;
+    this.selectTask(task);
+    if (this.direction === 'in') {
+      this.closeKeyboard();
+      this.reservedDoorError = '';
+      this.reservedDoorConfirmation = { ...task };
+    }
+  }
+  /** 取消二次确认，保留现有预约状态。 */
+  cancelReservedDoorOpen() {
+    if (this.doorPending) return;
+    this.reservedDoorConfirmation = null;
+    this.reservedDoorError = '';
+  }
+  /** 仅在二次确认成功后下发开门请求，设备是否开启由后续轮询确认。 */
+  async confirmReservedDoorOpen() {
+    const confirmation = this.reservedDoorConfirmation;
+    if (!confirmation || !this.canConfirmReservedDoor) return;
+    this.doorPending = true;
+    this.reservedDoorError = '';
+    try {
+      const updated = await openReservedSampleDoor(confirmation.id, confirmation.startCellCode, this.cancellation!.token);
+      if (!this.alive) return;
+      this.tasks = this.tasks.map(task => task.id === updated.id ? updated : task);
+      this.selectedTaskId = updated.id;
+      this.reservedDoorConfirmation = null;
+      this.notice = '柜门 ' + updated.startCellCode + ' 开门请求已发送，等待设备确认。';
+      await this.loadTasks(true);
+    } catch (error) {
+      if (this.alive && !axios.isCancel(error)) this.reservedDoorError = sampleWorkflowError(error);
+    } finally { if (this.alive) this.doorPending = false; }
+  }
   /** 先等待正在执行的查询；写请求后强制再读一次，避免使用写入前的快照。 */
   async loadTasks(afterMutation = false) {
     if (this.taskRequest) { await this.taskRequest; if (!afterMutation) return; }
@@ -374,6 +450,33 @@ export default class SampleWorkflow extends AbpBase {
   async poll() {
     await this.loadTasks();
     if (this.alive) this.pollTimer = setTimeout(() => this.poll(), this.direction === 'in' ? this.retentionRefreshInterval : this.samplingRefreshInterval);
+  }
+  /** 等待 WMS 确认先开门，再关门且有料。离开页面后停止检查。 */
+  async checkDeposit() {
+    const task = this.selectedTask;
+    if (!this.submitting && !this.doorPending && this.tasksFresh && task && task.taskStatusString === 'WaitingExecute' &&
+      ['AwaitingOpen', 'AwaitingClose'].indexOf(task.sampleDepositPhase || '') >= 0) {
+      try {
+        const updated = await advanceSampleDeposit(task.id, this.cancellation!.token);
+        if (!this.alive) return;
+        this.tasks = this.tasks.map(item => item.id === updated.id ? updated : item);
+        if (this.depositErrorTaskId === task.id) {
+          this.depositErrorTaskId = null;
+          this.actionError = '';
+        }
+        if (this.selectedTaskId === updated.id) {
+          if (updated.taskStatusString !== 'WaitingExecute') this.notice = '留样入库任务已下发，正在等待设备执行。';
+          else if (updated.sampleDepositPhase === 'AwaitingClose') this.notice = '请将样品放入 ' + updated.startCellCode + ' 柜门并关好。';
+          else this.notice = '已预约柜门 ' + updated.startCellCode + '，等待柜门打开。';
+        }
+      } catch (error) {
+        if (this.alive && !axios.isCancel(error)) {
+          this.depositErrorTaskId = task.id;
+          this.actionError = sampleWorkflowError(error);
+        }
+      }
+    }
+    if (this.alive) this.depositTimer = setTimeout(() => this.checkDeposit(), 1000);
   }
   /** 按留样或取样方向读取服务端间隔；失败使用默认值，离开页面后不再启动轮询。 */
   async startPolling() {
@@ -431,15 +534,21 @@ export default class SampleWorkflow extends AbpBase {
   }
   /** 只发送一次业务写请求，成功后查询真实任务；失败时不推进阶段。 */
   async submit() {
-    if (this.submitting || this.wmsOnly || !this.tasksFresh || !this.alive) return;
+    if (this.submitting || this.doorPending || this.reservedDoorConfirmation || this.wmsOnly || !this.tasksFresh || !this.alive) return;
     this.submitting = true; this.actionError = ''; this.notice = '';
     const barcode = sampleBarcode(this.barcode);
     try {
       const duplicate = this.tasks.find(task => !sampleTaskEnded(task) && task.taskStatusString !== 'WaitingExecute' &&
         (barcode ? task.materialBarcode === barcode : this.direction === 'out' && task.startCellCode === this.cellCode.trim()));
       if (duplicate) { this.selectedTaskId = duplicate.id; throw new Error('该样品已有执行中的任务，请查看进度，勿重复下发。'); }
-      if (this.direction === 'in') await dispatchSampleIn(barcode, this.cancellation!.token, this.hasSampleTypePrefix ? '' : this.inboundCellModel,
-        this.stationCode, this.inboundCellCode);
+      if (this.direction === 'in') {
+        if (!this.inboundCellModel) throw new Error('请确认留样类型为膜料或粒料。');
+        const task = await beginSampleDeposit(barcode, this.inboundCellModel, this.stationCode, this.inboundCellCode, this.cancellation!.token);
+        if (!this.alive) return;
+        this.tasks = [task, ...this.tasks.filter(item => item.id !== task.id)];
+        this.selectedTaskId = task.id;
+        this.notice = '已预约柜门 ' + task.startCellCode + '，等待柜门打开。';
+      }
       else {
         const task = await dispatchSampleOut(barcode, this.cellCode, this.cancellation!.token, this.stationCode);
         if (!this.alive) return;
@@ -449,7 +558,7 @@ export default class SampleWorkflow extends AbpBase {
       if (!this.alive) return;
       this.stationCode = '';
       if (this.direction === 'in') { this.awaitingBarcode = barcode; this.inboundCellModel = ''; this.inboundCellCode = ''; }
-      this.notice = this.operation + '任务已受理，正在读取实际进度。';
+      else this.notice = this.operation + '任务已受理，正在读取实际进度。';
       await this.loadTasks(true);
       if (this.direction === 'out' && this.alive) await this.loadInventory();
     } catch (error) {
@@ -518,6 +627,7 @@ export default class SampleWorkflow extends AbpBase {
     this.reservationTime = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()) +
       'T' + pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds());
     this.startPolling(); this.loadStations();
+    if (this.direction === 'in' && !this.wmsOnly) this.checkDeposit();
     if (this.direction === 'out') this.loadInventory();
   }
   /** 等待登录页卸载和业务表单绘制后聚焦条码，保留用户已选中的控件。 */
@@ -535,7 +645,7 @@ export default class SampleWorkflow extends AbpBase {
   }
   /** 取消迟到响应及定时器，避免离开页面后继续轮询或改变任务展示。 */
   beforeDestroy() {
-    this.alive = false; clearTimeout(this.pollTimer); this.inventorySequence++;
+    this.alive = false; clearTimeout(this.pollTimer); clearTimeout(this.depositTimer); this.inventorySequence++;
     if (this.cancellation) this.cancellation.cancel('已离开样品业务页面');
   }
 }
@@ -577,5 +687,8 @@ button[type='submit'] { background: #2465b2; color: white; }button:disabled { cu
 .workflow-stations { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 16px; }.workflow-stations button { min-height: 116px; display: grid; align-content: center; gap: 5px; }
 .workflow-station-layer { margin-top: 18px; padding: 16px; border: 1px solid #c6d4e6; border-radius: 12px; background: #eef3fa; }
 .workflow-station-layer h3 { font-size: 17px; }
+.reserved-door-details { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin-top: 10px; }
+.reserved-door-details dd { margin: 0; overflow-wrap: anywhere; }
+.reserved-door-confirm { margin-left: 8px; background: #2465b2; color: #fff; }
 @media (max-width: 650px) { .workflow-header { padding: 12px 16px; }.workflow-content { padding: 12px; }.workflow-panel { padding: 16px; }.workflow-form button { width: 100%; } }
 </style>

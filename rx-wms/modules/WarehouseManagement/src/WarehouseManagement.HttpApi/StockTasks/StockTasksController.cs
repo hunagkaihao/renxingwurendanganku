@@ -133,6 +133,23 @@ namespace WarehouseManagement.StockTasks
         {
             return await _stockTaskAppService.ScanAndDispatchToWCS(materialBoxBarcode, cellModel, startStationCode, endCellCode);
         }
+        /// <summary>一体机预约留样位置并请求开门。</summary>
+        [Authorize]
+        [HttpPost("sampleDeposit/begin")]
+        public Task<StockTaskDto> BeginSampleDeposit(string materialBoxBarcode, string cellModel, string startStationCode = null, string endCellCode = null) =>
+            _stockTaskAppService.BeginSampleDeposit(materialBoxBarcode, cellModel, startStationCode, endCellCode);
+
+        /// <summary>读取柜门信号并推进留样预约。</summary>
+        [Authorize]
+        [HttpPost("sampleDeposit/advance")]
+        public Task<StockTaskDto> AdvanceSampleDeposit(int taskId) => _stockTaskAppService.AdvanceSampleDeposit(taskId);
+
+        /// <summary>二次确认后打开指定留样预约的柜门。</summary>
+        [Authorize]
+        [HttpPost("sampleDeposit/openReservedDoor")]
+        public Task<StockTaskDto> OpenReservedSampleDoor(int taskId, string doorCode) =>
+            _stockTaskAppService.OpenReservedSampleDoor(taskId, doorCode);
+
         [HttpPost("wcsInSetCell")]
         [SwaggerOperation(summary: "物料任务分配库位", Tags = new[] { "StockTasks" })]
         public async Task<Boolean> WCSSetCell(int input)

@@ -53,6 +53,15 @@ namespace WarehouseManagement.StockTasks
         /// <param name="endCellCode">可选留样货架库位编码，留空时按存放顺序分配。</param>
         /// <returns>WCS 已受理入库和柜门授权时返回 true。</returns>
         Task<bool> ScanAndDispatchToWCS(string materialBoxBarcode, string cellModel = null, string startStationCode = null, string endCellCode = null);
+
+        /// <summary>预约留样位置并请求开门。</summary>
+        Task<StockTaskDto> BeginSampleDeposit(string materialBoxBarcode, string cellModel, string startStationCode = null, string endCellCode = null);
+
+        /// <summary>二次确认后打开指定留样预约的柜门。</summary>
+        Task<StockTaskDto> OpenReservedSampleDoor(int taskId, string doorCode);
+
+        /// <summary>按柜门实测信号推进放料预约和正式入库。</summary>
+        Task<StockTaskDto> AdvanceSampleDeposit(int taskId);
         /// <summary>
         /// 档案入库分配库位
         /// </summary>

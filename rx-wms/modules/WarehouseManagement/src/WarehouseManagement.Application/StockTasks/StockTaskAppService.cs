@@ -599,6 +599,184 @@ namespace WarehouseManagement.StockTasks
             return await _stockTaskRepository.UpdateAsync(task, true);
         }
 
+        /// <summary>扫码后预约柜门和目标库位，确认空柜关闭后再请求 DB500 开锁。</summary>
+        [Authorize]
+        public Task<StockTaskDto> BeginSampleDeposit(string materialBoxBarcode, string cellModel, string startStationCode = null, string endCellCode = null) =>
+            PrepareSampleDepositDoorAsync(materialBoxBarcode, cellModel, startStationCode, endCellCode, null);
+
+        /// <summary>操作员确认后打开指定预约的柜门。已观察到开门的预约继续等待放料和关门。</summary>
+        [Authorize]
+        public Task<StockTaskDto> OpenReservedSampleDoor(int taskId, string doorCode) =>
+            PrepareSampleDepositDoorAsync(null, null, doorCode, null, taskId);
+
+        /// <summary>共用扫码预约和已预约柜门的校验、占位与 DB500 开锁。</summary>
+        private async Task<StockTaskDto> PrepareSampleDepositDoorAsync(string materialBoxBarcode, string cellModel,
+            string startStationCode, string endCellCode, int? reservedTaskId)
+        {
+            var barcode = materialBoxBarcode?.Trim();
+            var model = cellModel?.Trim().ToUpperInvariant();
+            var station = startStationCode?.Trim();
+            var target = endCellCode?.Trim();
+            if (!reservedTaskId.HasValue && (string.IsNullOrWhiteSpace(barcode) || !CellManager.UsesRackStorageOrder(model)))
+                throw new UserFriendlyException("请输入完整物料条码并确认留样类型为膜料或粒料");
+            if (!_wcsApiManager.WCSEnable || _wcsApiManager.WCSSimulation)
+                throw new UserFriendlyException("留样放料需要连接提供实际柜门反馈的 WCS");
+
+            StockTask task = null;
+            try
+            {
+                using (var unit = _unitOfWorkManager.Begin(requiresNew: true, isTransactional: true,
+                    isolationLevel: System.Data.IsolationLevel.Serializable))
+                {
+                    if (reservedTaskId.HasValue)
+                    {
+                        task = await _stockTaskRepository.FindByIdAsync(reservedTaskId.Value);
+                        if (task?.TaskTypeCode != TaskType.NPFullStockIn || task.TaskStatus != TaskStatus.WaitingExecute ||
+                            !WcsDoorLayout.Contains(task.StartCellCode) || !task.EndCellId.HasValue ||
+                            (task.SampleDepositPhase != null && task.SampleDepositPhase != "AwaitingOpen"))
+                            throw new UserFriendlyException("该预约当前不能开门，请刷新留样任务核对状态");
+                        if (!string.Equals(task.StartCellCode, station, StringComparison.Ordinal))
+                            throw new UserFriendlyException("预约柜门已变更，请刷新后重新确认柜门");
+
+                        barcode = task.MaterialBoxBarcode;
+                        station = task.StartCellCode;
+                        target = task.EndCellCode;
+                    }
+                    var box = await _materialBoxRepository.FindByMaterialBoxcodeAsync(barcode);
+                    if (reservedTaskId.HasValue)
+                    {
+                        model = box?.CellModel?.Trim();
+                        if (!CellManager.UsesRackStorageOrder(model))
+                            throw new UserFriendlyException("预约物料须先确认类型为膜料或粒料");
+                    }
+                    else
+                    {
+                        var active = await _stockTaskRepository.GetListAsync(t => t.MaterialBoxBarcode == barcode &&
+                            t.TaskTypeCode == TaskType.NPFullStockIn && t.TaskStatus != TaskStatus.Complete &&
+                            t.TaskStatus != TaskStatus.Cancel && t.TaskStatus != TaskStatus.ExceptionComplete);
+                        if (active.Any(t => t.TaskStatus != TaskStatus.WaitingExecute))
+                            throw new UserFriendlyException("该样品已有留样任务，请查看任务进度");
+                        task = active.OrderByDescending(t => t.Id).FirstOrDefault();
+                        if (task == null)
+                            task = await CreateScannedStockInAsync(barcode, model, box, station, target);
+                        else
+                        {
+                            if (box?.CellModel?.Trim() != model || (!string.IsNullOrEmpty(station) && task.StartCellCode != station) ||
+                                (!string.IsNullOrEmpty(target) && (await _cellManager.FindStockCellByCodeAsync(target))?.Id != task.EndCellId))
+                                throw new UserFriendlyException("条码已有入库预约，请使用一致的留样类型、柜门和目标库位");
+                            if (task.SampleDepositPhase != null)
+                                return ObjectMapper.Map<StockTask, StockTaskDto>(task);
+                        }
+                    }
+
+                    if (!WcsDoorLayout.Contains(task.StartCellCode) || !task.EndCellId.HasValue)
+                        throw new UserFriendlyException("预约缺少有效的柜门或目标库位");
+                    var door = await _cellManager.GetByIdAsync(task.StartCellId);
+                    if (door?.CellCode != task.StartCellCode || door.CellType != CellType.Station ||
+                        door.CellModel?.Trim() != model || door.CellStatus != CellStatus.Nohave ||
+                        !string.IsNullOrWhiteSpace(door.MaterialCode) ||
+                        (door.RunStatus != CellRunStatus.Enable && door.RunStatus != CellRunStatus.Selected))
+                        throw new UserFriendlyException("预约柜门规格不符、已有库存或已停用");
+
+                    var signals = await ReadSampleDepositSignalsAsync(task);
+                    if (signals.DoorState != true || signals.HasArchive != false)
+                        throw new UserFriendlyException("预约柜门须关到位且窗口无物料，才能开始本次留样");
+
+                    var conflicts = await _stockTaskRepository.GetListAsync(other => other.Id != task.Id &&
+                        other.TaskStatus != TaskStatus.Complete && other.TaskStatus != TaskStatus.Cancel &&
+                        other.TaskStatus != TaskStatus.ExceptionComplete &&
+                        (other.StartCellId == task.StartCellId || other.EndCellId == task.StartCellId ||
+                         other.StartCellId == task.EndCellId || other.EndCellId == task.EndCellId));
+                    if (conflicts.Count > 0)
+                        throw new UserFriendlyException("柜门或目标库位已被其他任务占用");
+                    await _cellManager.SetSelectedAsync(task.StartCellId);
+                    await _cellManager.SetSelectedAsync(task.EndCellId.Value);
+                    task.SampleDepositPhase = "AwaitingOpen";
+                    await _stockTaskRepository.UpdateAsync(task, true);
+                    await unit.CompleteAsync();
+                }
+
+                Log.Information("留样预约已提交，准备请求开锁 | 入口={Entry} 预约={TaskId} 条码={Barcode} 类型={Model} 柜门={Door} 库位={Target}",
+                    reservedTaskId.HasValue ? "柜门卡片确认" : "扫码", task.Id, barcode, model, task.StartCellCode, task.EndCellCode);
+                var result = await _wcsApiManager.OpenDepositDoorAsync(task.StartCellCode);
+                if (result?.Success != true)
+                    throw new UserFriendlyException($"预约 {task.Id} 已保留，柜门开锁未获确认：{result?.Message ?? "WCS 无响应"}");
+                Log.Information("留样柜门开锁写入获确认，等待开启信号 | 预约={TaskId} 柜门={Door} WCS响应={Response}",
+                    task.Id, task.StartCellCode, result.Message);
+                return ObjectMapper.Map<StockTask, StockTaskDto>(task);
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "留样预约或开锁受阻 | 预约={TaskId} 条码={Barcode} 类型={Model} 柜门={Door} 库位={Target}",
+                    task?.Id ?? reservedTaskId, barcode, model, task?.StartCellCode ?? station, task?.EndCellCode ?? target);
+                throw;
+            }
+        }
+
+        /// <summary>记录开门到关门的信号变化，关门且有料后仅下发一次正式入库单。</summary>
+        [Authorize]
+        public async Task<StockTaskDto> AdvanceSampleDeposit(int taskId)
+        {
+            StockTask task = null;
+            StockOrderCreateDto order = null;
+            try
+            {
+                using (var unit = _unitOfWorkManager.Begin(requiresNew: true, isTransactional: true,
+                    isolationLevel: System.Data.IsolationLevel.Serializable))
+                {
+                    task = await _stockTaskRepository.FindByIdAsync(taskId);
+                    if (task?.TaskTypeCode != TaskType.NPFullStockIn || task.SampleDepositPhase == null)
+                        throw new UserFriendlyException("留样放料预约不存在");
+                    if (task.TaskStatus != TaskStatus.WaitingExecute)
+                        return ObjectMapper.Map<StockTask, StockTaskDto>(task);
+
+                    var signals = await ReadSampleDepositSignalsAsync(task);
+                    if (task.SampleDepositPhase == "AwaitingOpen" && signals.DoorState == false)
+                    {
+                        task.SampleDepositPhase = "AwaitingClose";
+                        await _stockTaskRepository.UpdateAsync(task, true);
+                        await unit.CompleteAsync();
+                        Log.Information("留样柜门已打开，等待放料关门 | 预约={TaskId} 条码={Barcode} 柜门={Door} 有料={HasArchive}",
+                            task.Id, task.MaterialBoxBarcode, task.StartCellCode, signals.HasArchive);
+                    }
+                    else if (task.SampleDepositPhase == "AwaitingClose" && signals.DoorState == true && signals.HasArchive == true)
+                    {
+                        task.SampleDepositPhase = StockTask.SampleDepositReady;
+                        order = await _stockTaskManagement.PrepareWcsStockOrderAsync(task.Id);
+                        await unit.CompleteAsync();
+                        Log.Information("留样柜门已关且窗口有料，准备下发入库单 | 预约={TaskId} 订单={OrderCode} 条码={Barcode} 柜门={Door} 库位={Target}",
+                            task.Id, order.OrderCode, task.MaterialBoxBarcode, task.StartCellCode, task.EndCellCode);
+                    }
+                }
+
+                if (order != null)
+                {
+                    if (!await _stockTaskManagement.SendWcsStockOrderAsync(order))
+                        throw new UserFriendlyException("WCS 未确认留样入库单，请按预约号核对 WCS 订单状态");
+                    Log.Information("WCS 已确认留样入库单 | 预约={TaskId} 订单={OrderCode} 柜门={Door} 库位={Target}",
+                        task.Id, order.OrderCode, task.StartCellCode, task.EndCellCode);
+                }
+                return ObjectMapper.Map<StockTask, StockTaskDto>(task);
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "留样放料检查或下发受阻 | 预约={TaskId} 阶段={Phase} 条码={Barcode} 柜门={Door} 库位={Target} 订单={OrderCode}",
+                    taskId, task?.SampleDepositPhase, task?.MaterialBoxBarcode, task?.StartCellCode, task?.EndCellCode, order?.OrderCode);
+                throw;
+            }
+        }
+
+        /// <summary>读取预约柜门的关门和有料信号，任一信号不可用时禁止推进。</summary>
+        private async Task<WcsApiManager.DepositDoorState> ReadSampleDepositSignalsAsync(StockTask task)
+        {
+            var signals = await _wcsApiManager.ReadDepositDoorAsync(task.StartCellCode);
+            Log.Debug("留样柜门信号 | 预约={TaskId} 阶段={Phase} 柜门={Door} 反馈有效={Valid} 关门到位={Closed} 窗口有料={HasArchive} WCS响应={Response}",
+                task.Id, task.SampleDepositPhase, task.StartCellCode, signals?.Success, signals?.DoorState, signals?.HasArchive, signals?.Message);
+            if (signals?.Success != true || !signals.DoorState.HasValue || !signals.HasArchive.HasValue)
+                throw new UserFriendlyException("无法确认留样柜门的关门或物料检测信号，请检查 PLC 点位和 WCS 连接");
+            return signals;
+        }
+
         /// <summary>校验手选库位属于本仓库、与样品同规格且空闲，任务提交前还会复核点位冲突。</summary>
         private async Task<Cell> FindScannedStockInTargetAsync(string cellCode, string model)
         {

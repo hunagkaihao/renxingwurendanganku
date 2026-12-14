@@ -18,6 +18,8 @@ export interface SampleTask {
     startCellCode: string;
     /** 入库时为货架库位编码，出库时通常为柜门编码。 */
     endCellCode: string;
+    /** 放料预约等待开门、等待关门或已满足下发条件。 */
+    sampleDepositPhase?: string;
 }
 
 /** 库位接口返回的柜门或在库样品；柜门 ID 和编码均取自服务端。 */
@@ -105,7 +107,8 @@ export function sampleTask(value: any): SampleTask {
         taskTypeCodeString: value.taskTypeCodeString || typeNames[value.taskTypeCode] || 'Unknown',
         taskStatusString: value.taskStatusString || statusNames[value.taskStatus] || 'Unknown',
         startCellCode: value.startCellCode || '',
-        endCellCode: value.endCellCode || ''
+        endCellCode: value.endCellCode || '',
+        ...(value.sampleDepositPhase ? { sampleDepositPhase: value.sampleDepositPhase } : {})
     };
 }
 
@@ -237,6 +240,29 @@ export async function dispatchSampleIn(barcode: string, cancelToken?: CancelToke
         (target ? '&endCellCode=' + encodeURIComponent(target) : '');
     const response = await Ajax.post('/api/StockTasks/scanAndDispatchToWCS?' + query, {}, requestConfig(cancelToken));
     if (response.data !== true) throw new Error('留样下发未确认成功，请刷新任务后核对。');
+}
+
+/** 预留留样点位并请求开门，等待 WMS 返回预约。 */
+export async function beginSampleDeposit(barcode: string, model: 'ML' | 'LL', startStationCode: string, endCellCode: string, cancelToken?: CancelToken): Promise<SampleTask> {
+    const query = new URLSearchParams({ materialBoxBarcode: sampleBarcode(barcode), cellModel: model });
+    if (startStationCode) query.set('startStationCode', startStationCode);
+    if (endCellCode.trim()) query.set('endCellCode', endCellCode.trim());
+    const response = await Ajax.post('/api/StockTasks/sampleDeposit/begin?' + query.toString(), {}, requestConfig(cancelToken));
+    return sampleTask(response.data);
+}
+
+/** 由服务端按柜门传感器检查预约并自动推进入库。 */
+export async function advanceSampleDeposit(taskId: number, cancelToken?: CancelToken): Promise<SampleTask> {
+    const response = await Ajax.post('/api/StockTasks/sampleDeposit/advance?taskId=' + taskId, {}, requestConfig(cancelToken));
+    return sampleTask(response.data);
+}
+
+/** 提交确认的预约号和柜门编码，供 WMS 核对预约当前所分配的柜门。 */
+export async function openReservedSampleDoor(taskId: number, doorCode: string, cancelToken?: CancelToken): Promise<SampleTask> {
+    if (!Number.isInteger(taskId) || taskId <= 0) throw new Error('请选择有效的留样预约。');
+    const query = 'taskId=' + taskId + '&doorCode=' + encodeURIComponent(doorCode);
+    const response = await Ajax.post('/api/StockTasks/sampleDeposit/openReservedDoor?' + query, {}, requestConfig(cancelToken));
+    return sampleTask(response.data);
 }
 
 /** 普通取样按条码或库位定位，可指定取样窗口，留空时由 WMS 自动分配。 */

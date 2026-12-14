@@ -470,6 +470,9 @@ namespace WarehouseManagement.StockTasks
             {
               if (stockTask.TaskStatus == TaskStatus.WaitingExecute)
               {
+                  if (stockTask.SampleDepositPhase != null && stockTask.SampleDepositPhase != StockTask.SampleDepositReady)
+                      throw new UserFriendlyException("请完成柜门放料并关门，等待传感器确认后再下发留样任务");
+
                   var box = stockTask.TaskTypeCode == TaskType.NPSortStockOut && stockTask.StartCellId > 0
                       ? await _materialBoxManager.GetStockOutBoxAsync(stockTask.MaterialBoxBarcode, stockTask.StartCellId)
                       : await _materialBoxManager.GetMaterialBoxByRfidCode(stockTask.MaterialBoxBarcode);

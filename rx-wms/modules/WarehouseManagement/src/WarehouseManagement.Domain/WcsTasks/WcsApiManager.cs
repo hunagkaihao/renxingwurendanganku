@@ -29,6 +29,25 @@ namespace WarehouseManagement.WcsTasks
         public bool WCSEnable { get; set; }
         public bool WCSSimulation { get; set; }
 
+        /// <summary>柜门反馈包含关门到位信号及可空的窗口有料信号。</summary>
+        public sealed class DepositDoorState
+        {
+            public bool Success { get; set; }
+            public string Message { get; set; }
+            public bool? DoorState { get; set; }
+            public bool? HasArchive { get; set; }
+        }
+
+        /// <summary>读取指定实体柜门的传感器。仅模拟 WMS 时不能确认实体放料。</summary>
+        public Task<DepositDoorState> ReadDepositDoorAsync(string doorCode) =>
+            _httpClientFactory.GetAsync<DepositDoorState>("TTWCS",
+                $"{WCSServer}/wcs/dispatch/device/doorState?doorCode={Uri.EscapeDataString(doorCode)}");
+
+        /// <summary>请求 WCS 向指定柜门下发 DB500 开锁指令。</summary>
+        public Task<DepositDoorState> OpenDepositDoorAsync(string doorCode) =>
+            _httpClientFactory.PostAsync<object, DepositDoorState>("TTWCS",
+                $"{WCSServer}/wcs/dispatch/device/openDoor?doorCode={Uri.EscapeDataString(doorCode)}", new object());
+
         public WcsApiManager(IHttpClientFactory httpClientFactory, IOptionsSnapshot<WCSOptions> wCSOptions)
         {
             _httpClientFactory = httpClientFactory;

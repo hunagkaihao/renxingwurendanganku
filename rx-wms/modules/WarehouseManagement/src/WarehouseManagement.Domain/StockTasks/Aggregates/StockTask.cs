@@ -2,16 +2,29 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Volo.Abp.Domain.Entities.Auditing;
+using Volo.Abp.Data;
 using Volo.Abp.MultiTenancy;
 
 namespace WarehouseManagement.StockTasks.Aggregates
 {
     public class StockTask :   FullAuditedAggregateRoot<int>, IMultiTenant
     {
+        /// <summary>一体机放料阶段，保存在任务扩展属性。历史任务为空。</summary>
+        [NotMapped]
+        public string SampleDepositPhase
+        {
+            get => this.GetProperty<string>(nameof(SampleDepositPhase));
+            set => this.SetProperty(nameof(SampleDepositPhase), value);
+        }
+
+        /// <summary>已经看到关门到位和窗口有料，允许创建正式入库单。</summary>
+        public const string SampleDepositReady = "Ready";
+
          /// <summary>
         /// 组盘ID 暂时未用
         /// </summary>

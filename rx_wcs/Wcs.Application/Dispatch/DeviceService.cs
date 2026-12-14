@@ -170,10 +170,15 @@ public class DeviceService : WcsAppService, IDeviceService
         {
             doorCode = _doorCodes.RequireDoor(doorCode);
             PlcTagValue value = await _plcHelper.ReadPlcTagAsync("Plc1", $"Status_{doorCode}");
-            if (value == null || value.Quality == EnumQuality.Bad)
+            if (value?.Quality != EnumQuality.Good)
                 return new DoorStateDto() { success = false, message = $"读取变量 Plc1.Status_{doorCode} 失败", doorState = false };
             if (bool.TryParse(value.Value, out bool state))
-                return new DoorStateDto() { success = true, message = string.Empty, doorState = state };
+            {
+                var archive = await _plcHelper.ReadPlcTagAsync("Plc1", $"WindowHasArchive_{doorCode}");
+                bool? hasArchive = archive?.Quality == EnumQuality.Good && bool.TryParse(archive.Value, out bool detected)
+                    ? detected : null;
+                return new DoorStateDto() { success = true, message = string.Empty, doorState = state, hasArchive = hasArchive };
+            }
             else
                 return new DoorStateDto() { success = false, message = $"读取变量 Plc1.Status_{doorCode} 失败", doorState = false };
         }

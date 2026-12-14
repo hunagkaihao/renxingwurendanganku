@@ -11,7 +11,7 @@
               <button v-for="window in row[bank]" :key="window.code" type="button" class="sample-door"
                 :data-door-code="window.code" :class="{ 'is-selected': isSelected(window) }"
                 :aria-pressed="isSelected(window)" :title="window.station ? window.station.cellName : '未配置'"
-                :disabled="!readOnly && (!window.station || !taskForStation(window.station))" @click="selectWindow(window)">
+                :disabled="!canSelectWindow(window)" @click="selectWindow(window)">
                 <strong><span class="sample-door-number">{{ window.number }}</span> {{ window.code }}</strong>
                 <small>{{ windowLabel(window) }}</small>
               </button>
@@ -41,6 +41,8 @@ export default class SampleCabinets extends AbpBase {
   @Prop({ type: Number, default: null }) selectedTaskId!: number | null;
   /** 由主页面按任务方向查找当前柜门的活动任务。 */
   @Prop({ type: Function, required: true }) taskForStation!: (station: SampleCell) => SampleTask | null;
+  /** 主页面可按操作和预约状态限制柜门点击。 */
+  @Prop({ type: Function, default: null }) canSelectTask!: ((task: SampleTask) => boolean) | null;
   /** 仅查询时高亮的实体槽位门号。 */
   previewCode = '';
 
@@ -59,8 +61,16 @@ export default class SampleCabinets extends AbpBase {
     return !!task && task.id === this.selectedTaskId;
   }
 
-  /** 点击柜门只查看位置或已有任务，开门仍由原任务操作入口处理。 */
+  /** 查询模式允许查看槽位，业务模式要求有符合当前操作条件的任务。 */
+  canSelectWindow(window: SampleWindow): boolean {
+    if (this.readOnly) return true;
+    const task = window.station && this.taskForStation(window.station);
+    return !!task && (!this.canSelectTask || this.canSelectTask(task));
+  }
+
+  /** 点击只把任务交给主页面，由主页面展示相应操作。 */
   selectWindow(window: SampleWindow) {
+    if (!this.canSelectWindow(window)) return;
     if (this.readOnly) {
       this.previewCode = window.code;
       return;
