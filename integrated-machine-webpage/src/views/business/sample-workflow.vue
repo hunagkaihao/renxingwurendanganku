@@ -55,8 +55,9 @@
             </select>
           </label>
           <label>完整物料条码
-            <input id="sample-barcode" ref="barcode" v-model="barcode" autocomplete="off" :disabled="submitting || wmsOnly"
-              @click.stop="keyboardField = 'barcode'" @keydown.enter="submitScannedBarcode"
+            <input id="sample-barcode" ref="barcode" :value="barcode" autocomplete="off" autocapitalize="off"
+              autocorrect="off" :spellcheck="false" :disabled="submitting || wmsOnly"
+              @input="readBarcodeInput" @click.stop="keyboardField = 'barcode'" @keydown.enter="submitScannedBarcode"
               :placeholder="direction === 'in' ? '请扫描或输入完整实物条码' : '扫描条码，或在下方选择在库样品'" />
           </label>
           <label v-if="direction === 'out'">库位（选填，列-面-层-节-位）
@@ -525,10 +526,17 @@ export default class SampleWorkflow extends AbpBase {
       if (this.alive) { this.submitting = false; this.creatingReservation = false; }
     }
   }
-  /** 扫码枪发出回车表示条码录入完成，使用当前所选柜门提交留样。 */
+  /** 直接同步输入框收到的原始字符，不依赖 Vue v-model 的输入法组合事件。 */
+  readBarcodeInput(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    this.barcode = input.value;
+  }
+  /** 扫码回车时读取输入框的最终值，再使用当前所选柜门提交留样。 */
   async submitScannedBarcode(event: KeyboardEvent) {
     if (this.direction !== 'in' || event.isComposing) return;
     event.preventDefault();
+    const input = event.currentTarget as HTMLInputElement | null;
+    if (input) this.barcode = input.value;
     if (event.repeat || !sampleBarcode(this.barcode)) return;
     await this.submit();
   }
