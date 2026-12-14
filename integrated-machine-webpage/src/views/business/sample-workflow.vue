@@ -37,7 +37,7 @@
 
       <section class="workflow-panel">
         <h2>{{ direction === 'in' ? '扫码留样' : '选择取样样品' }}</h2>
-        <form class="workflow-form" :class="{ 'retention-form': direction === 'in', 'retention-form-with-type': direction === 'in' && !hasSampleTypePrefix }"
+        <form class="workflow-form" :class="{ 'retention-form': direction === 'in' }"
           @submit.prevent="submit">
           <label v-if="direction === 'in'">留样柜门（选填）
             <select id="sample-in-station" v-model="stationCode" :disabled="submitting || wmsOnly">
@@ -72,16 +72,22 @@
               </option>
             </select>
           </label>
-          <label v-if="direction === 'in'">货架库位（选填）
-            <input id="sample-in-cell" ref="inboundCellCode" v-model="inboundCellCode" list="sample-in-cells" autocomplete="off"
-              :disabled="submitting || wmsOnly" @click.stop="keyboardField = 'inboundCellCode'" placeholder="留空自动分配，例如 1-2-1-1-1" />
-            <datalist id="sample-in-cells">
-              <option v-for="cell in availableRackOptions" :key="cell.id" :value="cell.cellCode" />
-            </datalist>
-          </label>
           <button type="submit" data-testid="submit-sample" :disabled="submitting || wmsOnly || !tasksFresh">
             {{ submitting ? '正在提交…' : (direction === 'in' ? '预约并开门' : '下发取样任务') }}
           </button>
+          <fieldset v-if="direction === 'in'" class="retention-rack" :disabled="submitting || wmsOnly">
+            <legend>货架库位（选填）</legend>
+            <div class="retention-rack-options">
+              <label v-for="(label, index) in rackLocationLabels" :key="label">
+                {{ label }}
+                <select :value="inboundCellParts[index]" :disabled="index > 0 && !inboundCellParts[index - 1]"
+                  @focus="closeKeyboard" @change="setRackLocationPart(index, $event)">
+                  <option value="">{{ index === 0 ? '自动分配' : '请选择' + label }}</option>
+                  <option v-for="part in rackLocationOptions[index]" :key="part" :value="part">{{ part }}</option>
+                </select>
+              </label>
+            </div>
+          </fieldset>
         </form>
         <TerminalKeyboard v-if="keyboardField && keyboardField !== 'inventoryFilter'"
           :disabled="submitting || wmsOnly" @click.native.stop @type-key="typeKey" />
@@ -239,11 +245,13 @@ export default class SampleWorkflow extends AbpBase {
   /** 可选出库库位编码，与条码同时填写时由服务端核对。 */
   cellCode = '';
   /** 点按的输入框，用于决定键盘显示位置及写入目标；空值表示已收起。 */
-  keyboardField: 'barcode' | 'cellCode' | 'inboundCellCode' | 'inventoryFilter' | null = null;
+  keyboardField: 'barcode' | 'cellCode' | 'inventoryFilter' | null = null;
   /** 指定的实体柜门编码，留样为起点，取样为终点；留空时自动分配。 */
   stationCode = '';
-  /** 可选入库目标，留空时沿用自动分配。 */
-  inboundCellCode = '';
+  /** 货架库位的物理坐标顺序。 */
+  rackLocationLabels = ['列', '面', '层', '节', '位'];
+  /** 留空自动分配，指定时按列、面、层、节、位逐段选择。 */
+  inboundCellParts = ['', '', '', '', ''];
   /** 从 WMS 读取的空闲货架库位快照。 */
   rackCells: SampleCell[] = [];
   /** 当前方向的任务，包含近期已完成任务供核对。 */
@@ -367,12 +375,29 @@ export default class SampleWorkflow extends AbpBase {
     return this.stationWindowRows.reduce((windows, row) => windows.concat(row.left, row.right),
       [] as ReturnType<typeof sampleWindowRows>[number]['left']).filter(window => window.station !== null);
   }
-  /** 按输入关键字和已识别规格提示库位，限制单次展示数量以便触屏查找。 */
-  get availableRackOptions() {
+  /** 将空闲库位按类型筛选，选项按数字展示，提交保留原库位码。 */
+  get matchingRackLocations() {
     const model = this.resolvedInboundCellModel;
-    const filter = this.inboundCellCode.trim();
-    return this.rackCells.filter(cell => (!model || cell.cellModel === model) &&
-      cell.cellCode.indexOf(filter) >= 0).slice(0, 50);
+    return this.rackCells.filter(cell => (!model || cell.cellModel === model) && /^(?:\d+-){4}\d+$/.test(cell.cellCode))
+      .map(cell => ({ code: cell.cellCode, parts: cell.cellCode.split('-').map(part => String(Number(part))) }));
+  }
+  /** 每段只显示与之前各段相符的空闲库位选项。 */
+  get rackLocationOptions() {
+    return this.rackLocationLabels.map((_, index) => {
+      const prefix = this.inboundCellParts.slice(0, index);
+      const locations = this.matchingRackLocations.filter(location => prefix.every((part, previous) => location.parts[previous] === part));
+      return Array.from(new Set(locations.map(location => location.parts[index]))).sort((left, right) => Number(left) - Number(right));
+    });
+  }
+  /** 从完整的五段选择取得实际库位码。 */
+  get inboundCellCode(): string {
+    const matches = this.matchingRackLocations.filter(location => location.parts.every((part, index) => part === this.inboundCellParts[index]));
+    return matches.length === 1 ? matches[0].code : '';
+  }
+  /** 改变任意一段时清空后续各段。 */
+  setRackLocationPart(index: number, event: Event) {
+    const value = (event.currentTarget as HTMLSelectElement).value;
+    this.inboundCellParts = this.inboundCellParts.map((part, offset) => offset < index ? part : offset === index ? value : '');
   }
   /** 额外或无法分类的柜门保留查看入口，避免布局调整隐藏真实活动任务。 */
   get otherStations() {
@@ -673,6 +698,8 @@ export default class SampleWorkflow extends AbpBase {
         const model = await this.matchInboundType(barcode) || this.inboundCellModel;
         if (!this.alive) return;
         if (!model) throw new Error('无法匹配留样类型，请选择膜料或粒料。');
+        if (this.inboundCellParts[0] && !this.inboundCellCode)
+          throw new Error('请选择完整且符合留样类型的货架库位，或将列切换为自动分配。');
         const task = await beginSampleDeposit(barcode, model, this.stationCode, this.inboundCellCode, this.cancellation!.token);
         if (!this.alive) return;
         this.tasks = [task, ...this.tasks.filter(item => item.id !== task.id)];
@@ -687,7 +714,7 @@ export default class SampleWorkflow extends AbpBase {
       }
       if (!this.alive) return;
       this.stationCode = '';
-      if (this.direction === 'in') { this.awaitingBarcode = barcode; this.inboundCellModel = ''; this.inboundCellCode = ''; }
+      if (this.direction === 'in') { this.awaitingBarcode = barcode; this.inboundCellModel = ''; this.inboundCellParts = ['', '', '', '', '']; }
       else this.notice = this.operation + '任务已受理，正在读取实际进度。';
       await this.loadTasks(true);
       if (this.direction === 'out' && this.alive) await this.loadInventory();
@@ -795,10 +822,13 @@ export default class SampleWorkflow extends AbpBase {
 .workflow-form { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 16px; }.workflow-form label { display: grid; gap: 7px; flex: 1 1 260px; }
 @media (min-width: 800px) {
   .retention-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) max-content; }
-  .retention-form-with-type { grid-template-columns: repeat(4, minmax(0, 1fr)) max-content; }
   .retention-form label, .retention-form input, .retention-form select { min-width: 0; }
   .retention-form button { min-height: 46px; white-space: nowrap; }
 }
+.retention-rack { grid-column: 1 / -1; flex: 1 1 100%; min-width: 0; margin: 0; padding: 0; border: 0; }
+.retention-rack legend { margin-bottom: 8px; }
+.retention-rack-options { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.retention-rack-options label { min-width: 0; }
 /* 桌面端五个输入框与创建按钮同排，按钮紧跟目标库位并与输入框底部对齐。 */
 @media (min-width: 1100px) {
   .reservation-form { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) auto; }
