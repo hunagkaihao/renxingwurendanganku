@@ -736,6 +736,8 @@ export default class SampleWorkflow extends AbpBase {
         if (!this.alive) return;
         this.selectedTaskId = task.id;
         this.awaitingBarcode = task.materialBarcode;
+        this.barcode = '';
+        this.cellCode = '';
       }
       if (!this.alive) return;
       this.stationCode = '';
