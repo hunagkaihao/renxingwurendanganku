@@ -83,7 +83,9 @@
                 <select :value="inboundCellParts[index]" :disabled="index > 0 && !inboundCellParts[index - 1]"
                   @focus="closeKeyboard" @change="setRackLocationPart(index, $event)">
                   <option value="">{{ index === 0 ? '自动分配' : '请选择' + label }}</option>
-                  <option v-for="part in rackLocationOptions[index]" :key="part" :value="part">{{ part }}</option>
+                  <option v-for="part in rackLocationOptions[index]" :key="part" :value="part">
+                    {{ index === 1 ? (rackFaceLabels[part] || part) : part }}
+                  </option>
                 </select>
               </label>
             </div>
@@ -250,6 +252,8 @@ export default class SampleWorkflow extends AbpBase {
   stationCode = '';
   /** 货架库位的物理坐标顺序。 */
   rackLocationLabels = ['列', '面', '层', '节', '位'];
+  /** 面号的展示文字，库位码仍使用原数字。 */
+  rackFaceLabels: Record<string, string> = { '1': '1：左', '2': '2：右' };
   /** 留空自动分配，指定时按列、面、层、节、位逐段选择。 */
   inboundCellParts = ['', '', '', '', ''];
   /** 从 WMS 读取的空闲货架库位快照。 */
