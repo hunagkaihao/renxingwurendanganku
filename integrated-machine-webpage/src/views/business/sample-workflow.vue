@@ -125,7 +125,9 @@
         <p v-if="inventoryError" class="workflow-error" role="alert">{{ inventoryError }}</p>
         <div class="workflow-table-scroll"><table><thead><tr><th>库位</th><th>实物条码</th><th>基础物料码</th><th>选择</th></tr></thead>
           <tbody><tr v-for="cell in inventory" :key="cell.id"><td>{{ cell.cellCode }}</td><td>{{ cell.materialBarcode }}</td><td>{{ cell.materialCode || '—' }}</td>
-            <td><button type="button" :data-inventory-id="cell.id" :disabled="wmsOnly || submitting || !!inventoryError || !cell.materialBarcode" @click="chooseInventory(cell)">选择取样</button></td>
+            <td><button type="button" :data-inventory-id="cell.id" :disabled="!canChooseInventory(cell)" @click="chooseInventory(cell)">
+              {{ findActiveSampleOut(cell.materialBarcode) ? '已有取样任务' : '选择取样' }}
+            </button></td>
           </tr></tbody></table></div>
         <p v-if="!inventory.length && !inventoryLoading" class="workflow-hint">暂无符合条件的在库样品。</p>
         <div class="workflow-pagination"><button type="button" :disabled="inventoryPage <= 1 || inventoryLoading" @click="changeInventoryPage(-1)">上一页</button>
@@ -714,9 +716,9 @@ export default class SampleWorkflow extends AbpBase {
     this.submitting = true; this.actionError = ''; this.notice = '';
     const barcode = sampleBarcode(this.barcode);
     try {
-      const duplicate = this.tasks.find(task => !sampleTaskEnded(task) && task.taskStatusString !== 'WaitingExecute' &&
-        (barcode ? task.materialBarcode === barcode : this.direction === 'out' && task.startCellCode === this.cellCode.trim()));
-      if (duplicate) { this.selectedTaskId = duplicate.id; throw new Error('该样品已有执行中的任务，请查看进度，勿重复下发。'); }
+      const duplicate = this.direction === 'out' ? this.findActiveSampleOut(barcode, this.cellCode) :
+        this.tasks.find(task => !sampleTaskEnded(task) && task.taskStatusString !== 'WaitingExecute' && task.materialBarcode === barcode);
+      if (duplicate) { this.selectedTaskId = duplicate.id; throw new Error('该样品已有未结束的任务，请查看进度。'); }
       if (this.direction === 'in') {
         if (!barcode) throw new Error('请扫描或输入完整物料条码。');
         clearTimeout(this.inboundTypeTimer);
@@ -734,6 +736,7 @@ export default class SampleWorkflow extends AbpBase {
       else {
         const task = await dispatchSampleOut(barcode, this.cellCode, this.cancellation!.token, this.stationCode);
         if (!this.alive) return;
+        this.tasks = [task, ...this.tasks.filter(item => item.id !== task.id)];
         this.selectedTaskId = task.id;
         this.awaitingBarcode = task.materialBarcode;
         this.barcode = '';
@@ -768,9 +771,22 @@ export default class SampleWorkflow extends AbpBase {
     } catch (error) { if (this.alive && !axios.isCancel(error)) this.actionError = sampleWorkflowError(error); }
     finally { if (this.alive) this.doorPending = false; }
   }
-  /** 从库存行复制完整条码及真实库位；选择本身不下单。 */
+  /** 用完整条码匹配未结束的取样任务；仅输入库位时匹配任务起点。 */
+  findActiveSampleOut(barcode: string, cellCode = ''): SampleTask | undefined {
+    const code = sampleBarcode(barcode);
+    const location = cellCode.trim();
+    if (!code && !location) return undefined;
+    return this.tasks.find(task => sampleTaskMatches(task, 'out') && !sampleTaskEnded(task) &&
+      (code ? task.materialBarcode === code : task.startCellCode === location));
+  }
+  /** 任务清单可用且该样品没有未结束的取样任务时才可选择。 */
+  canChooseInventory(cell: SampleCell): boolean {
+    return !this.wmsOnly && this.tasksFresh && !this.submitting && !this.inventoryError &&
+      !!sampleBarcode(cell.materialBarcode) && !this.findActiveSampleOut(cell.materialBarcode);
+  }
+  /** 从可选库存行复制完整条码及真实库位。 */
   chooseInventory(cell: SampleCell) {
-    if (this.wmsOnly || this.submitting || this.inventoryError || !cell.materialBarcode) return;
+    if (!this.canChooseInventory(cell)) return;
     this.barcode = cell.materialBarcode; this.cellCode = cell.cellCode; this.actionError = '';
   }
   /** 点按输入框及键盘之外的区域，或按 Escape 时收起键盘。 */
