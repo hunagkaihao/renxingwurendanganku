@@ -20,21 +20,6 @@
         </div>
       </section>
 
-      <details v-if="direction === 'in' && isAdmin" class="workflow-panel" aria-label="入库预约">
-        <summary>创建入库预约（可选）</summary>
-        <form class="workflow-form reservation-form" @submit.prevent="createReservation">
-          <label>完整实物条码<input v-model="reservation.materialBarcode" required autocomplete="off" :disabled="submitting || wmsOnly" placeholder="扫描或输入新预约的完整实物条码" /></label>
-          <label>基础物料编码<input v-model="reservation.materialCode" required :disabled="submitting || wmsOnly" placeholder="输入已维护的基础物料编码" /></label>
-          <label>物料创建时间<input v-model="reservationTime" type="datetime-local" step="1" required :disabled="submitting || wmsOnly" /></label>
-          <label>起始柜门（选填）<input v-model="reservation.startCellCode" :disabled="submitting || wmsOnly" placeholder="留空按物料类型自动分配" /></label>
-          <label>目标库位（选填）<input v-model="reservation.endCellCode" :disabled="submitting || wmsOnly" placeholder="留空按物料类型自动分配" /></label>
-          <button type="submit" :disabled="submitting || wmsOnly">{{ creatingReservation ? '正在创建…' : '创建入库预约' }}</button>
-        </form>
-        <p class="workflow-hint">创建人：{{ userName }}。物料名称、类型和有效期取自基础物料档案；预约成功后再扫码确认留样。</p>
-        <p v-if="reservationError" class="workflow-error" role="alert">{{ reservationError }}</p>
-        <p v-if="reservationNotice" class="workflow-notice" role="status">{{ reservationNotice }}</p>
-      </details>
-
       <section class="workflow-panel">
         <h2>{{ direction === 'in' ? '扫码留样' : '选择取样样品' }}</h2>
         <form class="workflow-form" :class="{ 'retention-form': direction === 'in' }"
@@ -205,11 +190,10 @@ import AppConsts from '../../lib/appconst';
 import SampleCabinets from './stockin/sample-cabinets.vue';
 import TerminalKeyboard from '../client/terminal-keyboard.vue';
 import { typeTerminalKey } from '../../lib/terminal-keyboard';
-import { isTerminalAdmin } from '../../lib/terminal-registration';
 import { SampleTask, SampleCell, sampleBarcode, sampleTaskMatches, sampleTaskEnded,
   sampleTaskStep, sampleTaskLabel, readSampleTasks, readSampleTaskHistory, readSampleLocations, readSampleInventory,
   beginSampleDeposit, readSampleDepositType, advanceSampleDeposit, openReservedSampleDoor, dispatchSampleOut, authorizeSampleDoor, sampleWorkflowError, readRetentionRefreshInterval, readSamplingRefreshInterval,
-  SampleReservation, createSampleReservation, sampleWindowRows } from '../../lib/sample-workflow';
+  sampleWindowRows } from '../../lib/sample-workflow';
 
 /** 四个终端路由共用真实 WMS 流程，避免旧接口、柜门编号及进度逻辑分叉。 */
 @Component({ components: { SampleCabinets, TerminalKeyboard } })
@@ -234,16 +218,6 @@ export default class SampleWorkflow extends AbpBase {
   }
   /** 优先显示匹配的类型，手动选择仅用于无法识别的条码。 */
   get resolvedInboundCellModel() { return this.matchedInboundCellModel || this.inboundCellModel; }
-  /** 管理员预约表单，独立于扫码输入，避免查询或扫码覆盖正在填写的内容。 */
-  reservation: SampleReservation = { materialBarcode: '', materialCode: '', materialCreateTime: '', startCellCode: '', endCellCode: '' };
-  /** datetime-local 输入保留本地时间，不转换成 UTC。 */
-  reservationTime = '';
-  /** 预约创建状态，与其他业务写请求共用 submitting 互斥。 */
-  creatingReservation = false;
-  /** 预约创建错误，不与扫码下发错误混淆。 */
-  reservationError = '';
-  /** 预约已受理提示，查询失败时仍保留成功结果。 */
-  reservationNotice = '';
   /** 可选出库库位编码，与条码同时填写时由服务端核对。 */
   cellCode = '';
   /** 点按的输入框，用于决定键盘显示位置及写入目标；空值表示已收起。 */
@@ -331,8 +305,6 @@ export default class SampleWorkflow extends AbpBase {
 
   /** 当前操作名称。 */
   get operation() { return this.direction === 'in' ? '留样' : '取样'; }
-  /** 仅当前会话具有 admin 角色时展示预约入口，后端独立验证角色。 */
-  get isAdmin() { return isTerminalAdmin(this.$store.state.session.user); }
   /** 已登录会话的可读账号。 */
   get userName() { return this.$store.state.session.user ? this.$store.state.session.user.userName : ''; }
   /** 仅从实际任务集合取得当前任务。 */
@@ -631,27 +603,6 @@ export default class SampleWorkflow extends AbpBase {
   }
   /** 手动刷新保留用户所选任务，不把查询失败当作身份失效。 */
   async refresh() { await Promise.all([this.loadTasks(true), this.loadStations()]); }
-  /** 管理员创建预约后选中真实任务并回填扫码条码，不自动下发设备。 */
-  async createReservation() {
-    if (!this.isAdmin || this.direction !== 'in' || this.wmsOnly || this.submitting || !this.alive) return;
-    this.submitting = true; this.creatingReservation = true;
-    this.reservationError = ''; this.reservationNotice = '';
-    try {
-      const time = this.reservationTime.replace('T', ' ');
-      const task = await createSampleReservation({ ...this.reservation,
-        materialCreateTime: time.length === 16 ? time + ':00' : time }, this.cancellation!.token);
-      if (!this.alive) return;
-      this.barcode = task.materialBarcode; this.selectedTaskId = task.id;
-      this.awaitingBarcode = task.materialBarcode; this.actionError = ''; this.notice = '';
-      this.reservationNotice = '入库预约已创建，任务号：' + task.id + '。请扫码确认留样。';
-      this.reservation.materialBarcode = '';
-      await this.loadTasks(true);
-    } catch (error) {
-      if (this.alive && !axios.isCancel(error)) this.reservationError = sampleWorkflowError(error);
-    } finally {
-      if (this.alive) { this.submitting = false; this.creatingReservation = false; }
-    }
-  }
   /** 直接同步输入框收到的原始字符，不依赖 Vue v-model 的输入法组合事件。 */
   readBarcodeInput(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
@@ -783,10 +734,6 @@ export default class SampleWorkflow extends AbpBase {
   /** 注册可取消查询并启动顺序轮询。 */
   created() {
     this.alive = true; this.cancellation = axios.CancelToken.source();
-    const now = new Date();
-    const pad = (value: number) => ('0' + value).slice(-2);
-    this.reservationTime = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()) +
-      'T' + pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds());
     this.startPolling(); this.loadStations();
     if (this.direction === 'in' && !this.wmsOnly) this.checkDeposit();
     if (this.direction === 'out') this.loadInventory();
@@ -833,12 +780,6 @@ export default class SampleWorkflow extends AbpBase {
 .retention-rack legend { margin-bottom: 8px; }
 .retention-rack-options { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
 .retention-rack-options label { min-width: 0; }
-/* 桌面端五个输入框与创建按钮同排，按钮紧跟目标库位并与输入框底部对齐。 */
-@media (min-width: 1100px) {
-  .reservation-form { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) auto; }
-  .reservation-form label, .reservation-form input { min-width: 0; }
-  .reservation-form button { min-height: 46px; white-space: nowrap; }
-}
 input, select { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid #8ca3be; border-radius: 8px; font: inherit; color: #243c58; background: white; }
 button { min-height: 44px; padding: 9px 17px; border: 1px solid #7396c2; border-radius: 8px; font: inherit; background: #e3edf9; color: #214c83; cursor: pointer; touch-action: manipulation; }
 button[type='submit'] { background: #2465b2; color: white; }button:disabled { cursor: default; opacity: .55; }button:focus, input:focus, select:focus { outline: 3px solid #98b9e7; outline-offset: 2px; }

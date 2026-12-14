@@ -210,32 +210,6 @@ export async function readSampleInventory(filter: string, pageIndex: number, can
     return response.data;
 }
 
-/** 管理员填写的入库预约，物料属性由后端基础档案读取，空点位由后端自动分配。 */
-export interface SampleReservation {
-    /** 完整实物条码。 */
-    materialBarcode: string;
-    /** 已维护的基础物料编码。 */
-    materialCode: string;
-    /** 物料创建时间，本地时间，格式 yyyy-MM-dd HH:mm:ss。 */
-    materialCreateTime: string;
-    /** 起始柜门编码，留空自动分配。 */
-    startCellCode: string;
-    /** 目标货架库位编码，留空自动分配。 */
-    endCellCode: string;
-}
-
-/** 调用管理员专用入口创建预约，只建单，不触发扫码下发。 */
-export async function createSampleReservation(input: SampleReservation, cancelToken?: CancelToken): Promise<SampleTask> {
-    if (!input.materialBarcode.trim() || !input.materialCode.trim() || !input.materialCreateTime)
-        throw new Error('请填写完整实物条码、基础物料编码和物料创建时间。');
-    const response = await Ajax.post('/api/StockTasks/terminalReservation', {
-        materialBarcode: input.materialBarcode.trim(), materialCode: input.materialCode.trim(),
-        materialCreateTime: input.materialCreateTime,
-        startCellCode: input.startCellCode.trim(), endCellCode: input.endCellCode.trim()
-    }, requestConfig(cancelToken));
-    return sampleTask(response.data);
-}
-
 /** 扫码留样；可指定柜门和目标货架库位，留空时由 WMS 分配。 */
 export async function dispatchSampleIn(barcode: string, cancelToken?: CancelToken, cellModel?: 'ML' | 'LL' | '', startStationCode?: string, endCellCode?: string): Promise<void> {
     const code = sampleBarcode(barcode);
