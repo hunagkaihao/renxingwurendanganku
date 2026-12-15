@@ -331,10 +331,10 @@ export default class SampleWorkflow extends AbpBase {
 
   /** 当前操作名称。 */
   get operation() { return this.direction === 'in' ? '留样' : '取样'; }
-  /** 有未结束的留样任务时缩短刷新间隔，空闲时沿用 WMS 配置。 */
+  /** 有未结束的留样或取样任务时缩短刷新间隔，空闲时沿用 WMS 配置。 */
   get taskPollInterval(): number {
-    if (this.direction === 'out') return this.samplingRefreshInterval;
-    return this.tasks.some(task => !sampleTaskEnded(task)) ? Math.min(3000, this.retentionRefreshInterval) : this.retentionRefreshInterval;
+    const configuredInterval = this.direction === 'in' ? this.retentionRefreshInterval : this.samplingRefreshInterval;
+    return this.tasks.some(task => !sampleTaskEnded(task)) ? Math.min(3000, configuredInterval) : configuredInterval;
   }
   /** 已登录会话的可读账号。 */
   get userName() { return this.$store.state.session.user ? this.$store.state.session.user.userName : ''; }
