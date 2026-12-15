@@ -68,6 +68,9 @@ namespace WarehouseManagement.StockTasks
 
         /// <summary>取消尚未下发的留样预约并释放预留点位。</summary>
         Task<StockTaskDto> CancelSampleDeposit(int taskId);
+
+        /// <summary>核对指定柜门的留样预约是否已取消或异常结束。</summary>
+        Task<bool> IsSampleDepositAborted(int taskId, string doorCode);
         /// <summary>
         /// 档案入库分配库位
         /// </summary>

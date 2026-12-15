@@ -44,9 +44,9 @@ namespace WarehouseManagement.WcsTasks
                 $"{WCSServer}/wcs/dispatch/device/doorState?doorCode={Uri.EscapeDataString(doorCode)}");
 
         /// <summary>请求 WCS 向指定柜门下发 DB500 开锁指令。</summary>
-        public Task<DepositDoorState> OpenDepositDoorAsync(string doorCode) =>
+        public Task<DepositDoorState> OpenDepositDoorAsync(string doorCode, int reservationId) =>
             _httpClientFactory.PostAsync<object, DepositDoorState>("TTWCS",
-                $"{WCSServer}/wcs/dispatch/device/openDoor?doorCode={Uri.EscapeDataString(doorCode)}", new object());
+                $"{WCSServer}/wcs/dispatch/device/openDoor?doorCode={Uri.EscapeDataString(doorCode)}&reservationId={reservationId}", new object());
 
         public WcsApiManager(IHttpClientFactory httpClientFactory, IOptionsSnapshot<WCSOptions> wCSOptions)
         {

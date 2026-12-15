@@ -188,6 +188,14 @@ namespace Wcs.WMS
             }
         }
 
+        /// <summary>查询 WMS 的真实任务终态，查询失败时保留原开锁等待。</summary>
+        public async Task<bool> IsSampleDoorReservationAbortedAsync(int reservationId, string doorCode)
+        {
+            var result = await SendRequestAsync(new object(),
+                $"api/StockTasks/sampleDeposit/isAborted?taskId={reservationId}&doorCode={Uri.EscapeDataString(doorCode)}").ConfigureAwait(false);
+            return bool.TryParse(result, out bool aborted) && aborted;
+        }
+
         public async Task<bool> SendTaskStatus(TaskStatusDto taskStatusDto)
         {
             _logger.LogInformation("开始推送WMS任务状态，订单号:{OrderCode}，任务状态:{Status}",

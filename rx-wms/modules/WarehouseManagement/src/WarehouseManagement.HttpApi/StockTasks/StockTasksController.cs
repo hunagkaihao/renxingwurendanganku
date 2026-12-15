@@ -154,6 +154,12 @@ namespace WarehouseManagement.StockTasks
         [HttpPost("sampleDeposit/cancel")]
         public Task<StockTaskDto> CancelSampleDeposit(int taskId) => _stockTaskAppService.CancelSampleDeposit(taskId);
 
+        /// <summary>供 WCS 核对指定柜门开锁等待所关联的留样预约终态。</summary>
+        [Authorize]
+        [HttpPost("sampleDeposit/isAborted")]
+        public Task<bool> IsSampleDepositAborted(int taskId, string doorCode) =>
+            _stockTaskAppService.IsSampleDepositAborted(taskId, doorCode);
+
         /// <summary>二次确认后打开指定留样预约的柜门。</summary>
         [Authorize]
         [HttpPost("sampleDeposit/openReservedDoor")]

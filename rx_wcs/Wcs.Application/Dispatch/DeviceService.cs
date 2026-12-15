@@ -6,6 +6,7 @@ using Wcs.Nodes;
 using Wcs.Nodes.Models;
 using Wcs.PlcMonitor;
 using Wcs.PlcTool;
+using Wcs.WMS;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Buffers.Binary;
@@ -20,14 +21,15 @@ public class DeviceService : WcsAppService, IDeviceService
 {
     /// <summary>串行检查并写入手动开锁请求，防止并发请求重复使用柜门命令槽。</summary>
     private static readonly SemaphoreSlim ManualDoorGate = new(1, 1);
-    /// <summary>每扇门最近一次已下发、待 DB502 确认的手动开锁任务号。</summary>
-    private static readonly Dictionary<string, int> PendingDoorJobs = new(StringComparer.Ordinal);
+    /// <summary>每扇门待 DB502 确认的开锁任务号及其 WMS 留样预约，独立手动开门没有预约号。</summary>
+    private static readonly Dictionary<string, (int JobId, int? ReservationId)> PendingDoorJobs = new(StringComparer.Ordinal);
     private readonly PlcMonitorManager _plcMonitorManager;
     private readonly NodeManager _nodeManager;
     private readonly JobManager _jobManager;
     private readonly PlcHelper _plcHelper;
     private readonly DoorConfiguration _doorCodes;
     private readonly ILogger<DeviceService> _logger;
+    private readonly IWMSService _wmsService;
 
     public DeviceService(
         PlcMonitorManager plcMonitorManager,
@@ -35,7 +37,8 @@ public class DeviceService : WcsAppService, IDeviceService
         PlcHelper plcHelper,
         ILogger<DeviceService> logger,
         DoorConfiguration doorCodes,
-        JobManager jobManager)
+        JobManager jobManager,
+        IWMSService wmsService = null)
     {
         _plcMonitorManager = plcMonitorManager;
         _nodeManager = nodeManager;
@@ -43,6 +46,7 @@ public class DeviceService : WcsAppService, IDeviceService
         _logger = logger;
         _doorCodes = doorCodes;
         _jobManager = jobManager;
+        _wmsService = wmsService;
     }
 
     public async Task<DeviceConnStatesDto> GetDeviceConnStateAsync()
@@ -87,7 +91,7 @@ public class DeviceService : WcsAppService, IDeviceService
     }
 
     /// <summary>向 DB500 对应柜门槽下发开锁任务。接口返回写入结果，DB502 回传任务状态。</summary>
-    public async Task<ResponseDto> OpenDoorAsync(string doorCode)
+    public async Task<ResponseDto> OpenDoorAsync(string doorCode, int? reservationId = null)
     {
         await ManualDoorGate.WaitAsync().ConfigureAwait(false);
         try
@@ -107,8 +111,8 @@ public class DeviceService : WcsAppService, IDeviceService
                 throw new InvalidOperationException($"柜门 {doorCode} 的 DB500 命令或 DB502 反馈点位配置不正确");
 
             var response = await _plcHelper.ReadPlcTagAsync(address[0], feedbackTag).ConfigureAwait(false);
-            bool hasPendingJob = PendingDoorJobs.TryGetValue(doorCode, out int pendingId);
-            string expected = hasPendingJob ? $"功能码={unlockFunction}，任务号={pendingId}，状态=2" : "当前无手动待确认任务，允许状态=0 或 2";
+            bool hasPendingJob = PendingDoorJobs.TryGetValue(doorCode, out var pending);
+            string expected = hasPendingJob ? $"功能码={unlockFunction}，任务号={pending.JobId}，状态=2" : "当前无手动待确认任务，允许状态=0 或 2";
             if (response?.Quality != EnumQuality.Good || response.Value?.Length != Db500DoorCommand.FrameLength)
             {
                 _logger.LogError("柜门 {DoorCode} 手动开锁未下发 | DB502 反馈不可用 | 点位={FeedbackTag} | 地址={FeedbackAddress} | 预期={Expected} | 质量={Quality} | 实际字节数={ActualLength} | 要求字节数={ExpectedLength} | 反馈时间={FeedbackTimestamp}",
@@ -121,7 +125,15 @@ public class DeviceService : WcsAppService, IDeviceService
             ushort function = BinaryPrimitives.ReadUInt16BigEndian(feedback);
             ushort feedbackJobId = BinaryPrimitives.ReadUInt16BigEndian(feedback.AsSpan(2));
             ushort state = BinaryPrimitives.ReadUInt16BigEndian(feedback.AsSpan(4));
-            if (state is not (0 or 2) || (hasPendingJob && (state != 2 || feedbackJobId != pendingId || function != unlockFunction)))
+            bool waitingForPrevious = hasPendingJob && (state != 2 || feedbackJobId != pending.JobId || function != unlockFunction);
+            if (waitingForPrevious && state is (0 or 2) && pending.ReservationId.HasValue && pending.ReservationId != reservationId &&
+                await CanReleaseAbortedDoorJobAsync(doorCode, address[0], address[1], pending.ReservationId.Value).ConfigureAwait(false))
+            {
+                waitingForPrevious = false;
+                _logger.LogInformation("已解除异常结束预约的开锁等待 | 柜门={DoorCode} | 原预约={ReservationId} | 原PLC任务号={JobId} | DB502状态={State}",
+                    doorCode, pending.ReservationId, pending.JobId, state);
+            }
+            if (state is not (0 or 2) || waitingForPrevious)
             {
                 string reason = state switch
                 {
@@ -150,7 +162,7 @@ public class DeviceService : WcsAppService, IDeviceService
             if (!ret)
                 return new ResponseDto() { success = false, message = $"向 {node.CmdTagName} 下发开锁任务 {jobId} 未获写入确认" };
 
-            PendingDoorJobs[doorCode] = jobId;
+            PendingDoorJobs[doorCode] = (jobId, reservationId);
             return new ResponseDto() { success = true, message = $"向 {node.CmdTagName} 下发开锁任务 {jobId} 成功，请查看柜门状态" };
         }
         catch (Exception ex)
@@ -162,6 +174,31 @@ public class DeviceService : WcsAppService, IDeviceService
         {
             ManualDoorGate.Release();
         }
+    }
+
+    /// <summary>确认对应预约已结束、命令槽已空且柜门关闭无料后，允许解除旧开锁任务的等待。</summary>
+    private async Task<bool> CanReleaseAbortedDoorJobAsync(string doorCode, string plcName, string commandTag, int reservationId)
+    {
+        if (_wmsService == null) return false;
+        try
+        {
+            if (!await _wmsService.IsSampleDoorReservationAbortedAsync(reservationId, doorCode)
+                .WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false)) return false;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "查询旧留样预约终态失败 | 柜门={DoorCode} | 预约={ReservationId}", doorCode, reservationId);
+            return false;
+        }
+
+        var command = await _plcHelper.ReadPlcTagAsync(plcName, commandTag).ConfigureAwait(false);
+        var door = await GetDoorStateAsync(doorCode).ConfigureAwait(false);
+        bool canRelease = command?.Quality == EnumQuality.Good &&
+            command.Value == new string('\0', Db500DoorCommand.FrameLength) && door.success && door.doorState && door.hasArchive == false;
+        if (!canRelease)
+            _logger.LogWarning("旧留样预约已结束，柜门或命令槽仍未就绪 | 柜门={DoorCode} | 预约={ReservationId} | 关门={Closed} | 有料={HasArchive} | 命令质量={Quality}",
+                doorCode, reservationId, door.success && door.doorState, door.hasArchive, command?.Quality);
+        return canRelease;
     }
 
     public async Task<DoorStateDto> GetDoorStateAsync(string doorCode)

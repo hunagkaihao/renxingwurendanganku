@@ -720,7 +720,7 @@ namespace WarehouseManagement.StockTasks
 
                 Log.Information("留样预约已提交，准备请求开锁 | 入口={Entry} 预约={TaskId} 条码={Barcode} 类型={Model} 柜门={Door} 库位={Target}",
                     reservedTaskId.HasValue ? "柜门卡片确认" : "扫码", task.Id, barcode, model, task.StartCellCode, task.EndCellCode);
-                var result = await _wcsApiManager.OpenDepositDoorAsync(task.StartCellCode);
+                var result = await _wcsApiManager.OpenDepositDoorAsync(task.StartCellCode, task.Id);
                 if (result?.Success != true)
                     throw new UserFriendlyException($"预约 {task.Id} 已保留，柜门开锁未获确认：{result?.Message ?? "WCS 无响应"}");
                 Log.Information("留样柜门开锁写入获确认，等待开启信号 | 预约={TaskId} 柜门={Door} WCS响应={Response}",
@@ -819,6 +819,17 @@ namespace WarehouseManagement.StockTasks
             Log.Information("一体机留样预约已取消 | 预约={TaskId} 条码={Barcode} 柜门={Door} 库位={Target}",
                 cancelled.Id, cancelled.MaterialBoxBarcode, cancelled.StartCellCode, cancelled.EndCellCode);
             return ObjectMapper.Map<StockTask, StockTaskDto>(cancelled);
+        }
+
+        /// <summary>只确认指定柜门对应的已取消或异常结束预约，包含已归档的记录。</summary>
+        [Authorize]
+        public async Task<bool> IsSampleDepositAborted(int taskId, string doorCode)
+        {
+            if (taskId <= 0 || !WcsDoorLayout.Contains(doorCode)) return false;
+            using var includeArchived = _dataFilter.Disable<ISoftDelete>();
+            var task = await _stockTaskRepository.FindByIdAsync(taskId);
+            return task?.TaskTypeCode == TaskType.NPFullStockIn && task.StartCellCode == doorCode &&
+                (task.TaskStatus == TaskStatus.Cancel || task.TaskStatus == TaskStatus.ExceptionComplete);
         }
 
         /// <summary>读取预约柜门的关门和有料信号，任一信号不可用时禁止推进。</summary>
