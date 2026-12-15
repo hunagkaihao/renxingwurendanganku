@@ -116,7 +116,8 @@ namespace Wcs.Processes.ProcessTemplates
             {
                 ProcessId = Process.Id,
                 Sequence = 3,
-                Resource = EndNode
+                // 开锁后仍需判断是否回零，期间保留龙门资源，避免后续任务先占用。
+                Resource = $"13001,{EndNode}"
             };
             DispatchProcessStepResource resource4 = new DispatchProcessStepResource()
             {

@@ -149,7 +149,16 @@ namespace Wcs.Jobs.JobCmds
                     }
                 }
 
-                //JudgeResult = curTaskIndex == (outTasksDoing.Count - 1);
+                if (JudgeResult)
+                {
+                    // 同批订单可能已入队，但尚未转换为调度任务，仍应留给后续出库任务回零。
+                    var queuedOrders = _orderManager.GetAllDispatchOrdersToDoWithTypeAsync(EnumDispatchOrderType.StockOut)
+                        .GetAwaiter().GetResult();
+                    if (queuedOrders == null)
+                        return new OpResultInDispatchSvc() { IsOK = false, Message = "查询待执行出库订单失败" };
+
+                    JudgeResult = !queuedOrders.Any(queued => queued.OrderCode != Owner.MyJob.OrderCode);
+                }
 
                 return new OpResultInDispatchSvc() { IsOK = true, Message = null };
             }

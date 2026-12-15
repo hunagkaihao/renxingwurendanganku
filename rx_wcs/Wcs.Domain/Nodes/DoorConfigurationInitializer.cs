@@ -167,25 +167,39 @@ public class DoorConfigurationInitializer : ITransientDependency
         foreach (var process in processes.Where(p => p.StartNodeCode == "15001" && _doors.Contains(p.EndNodeCode)))
         {
             var processSteps = steps.Where(step => step.ProcessId == process.Id).OrderBy(step => step.Sequence).ToList();
-            await MoveOutboundOpenBeforeHomingAsync(process, processSteps, conditions, resources, activeProcessIds);
+            await UpdateStandardOutboundFlowAsync(process, processSteps, conditions, resources, activeProcessIds);
         }
         await unit.CompleteAsync();
     }
 
-    /// <summary>更新旧版标准出库路径，将开门移到放货和回零判断之间，保留各工步的前置条件及资源。</summary>
-    private async Task MoveOutboundOpenBeforeHomingAsync(DispatchProcess process, List<DispatchProcessStep> steps,
+    /// <summary>将开门移到放货之后，并保留放货时占用的龙门资源直到完成回零判断。</summary>
+    private async Task UpdateStandardOutboundFlowAsync(DispatchProcess process, List<DispatchProcessStep> steps,
         List<DispatchProcessStepPrecondition> conditions, List<DispatchProcessStepResource> resources, HashSet<int> activeProcessIds)
     {
         var legacyPath = new[] { (1, 9, 2, 0), (2, 10, 3, 0), (3, 16, 4, 5), (4, 2, 5, 0), (5, 1, 0, 0) };
-        if (!steps.Select(step => (step.Sequence, step.JobCmdId, step.NextTrueStep, step.NextFalseStep)).SequenceEqual(legacyPath) ||
-            steps[4].NodeCode != process.EndNodeCode) return;
+        var openFirstPath = new[] { (1, 9, 2, 0), (2, 10, 3, 0), (3, 1, 4, 0), (4, 16, 5, 0), (5, 2, 0, 0) };
+        var path = steps.Select(step => (step.Sequence, step.JobCmdId, step.NextTrueStep, step.NextFalseStep));
+        bool needsReorder = path.SequenceEqual(legacyPath) && steps[4].NodeCode == process.EndNodeCode;
+        if (!needsReorder && (!path.SequenceEqual(openFirstPath) || steps[2].NodeCode != process.EndNodeCode)) return;
+
+        int openStep = needsReorder ? 5 : 3;
+        var openResources = resources.Where(r => r.ProcessId == process.Id && r.Sequence == openStep).ToList();
+        bool needsResourceUpdate = openResources.Count == 1 && openResources[0].Resource == process.EndNodeCode;
+        if (!needsReorder && !needsResourceUpdate) return;
         if (activeProcessIds.Contains(process.Id))
         {
             // 任务的 Jobs 保存旧工步顺序，执行时仍按流程读取对应资源和条件。
-            _logger.LogWarning("出库流程 {ProcessId}（柜门 {DoorCode}）仍有活动任务，任务结束后重启 WCS 更新开门顺序",
+            _logger.LogWarning("出库流程 {ProcessId}（柜门 {DoorCode}）仍有活动任务，任务结束后重启 WCS 更新开门工步配置",
                 process.Id, process.EndNodeCode);
             return;
         }
+
+        if (needsResourceUpdate)
+        {
+            openResources[0].Resource = $"13001,{process.EndNodeCode}";
+            if (!needsReorder) await _resources.UpdateAsync(openResources[0]);
+        }
+        if (!needsReorder) return;
 
         steps[2].Sequence = 4;
         steps[2].NextTrueStep = 5;
