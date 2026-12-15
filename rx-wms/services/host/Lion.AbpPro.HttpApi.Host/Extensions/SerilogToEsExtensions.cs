@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Serilog;
+using Serilog.Events;
 using Serilog.Exceptions;
 using Serilog.Exceptions.Core;
 using Serilog.Sinks.Elasticsearch;
@@ -9,6 +10,7 @@ using System.IO;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
+using WarehouseManagement;
 
 namespace Lion.AbpPro.Extensions
 {
@@ -20,6 +22,14 @@ namespace Lion.AbpPro.Extensions
             loggerConfiguration
                 .ReadFrom.Configuration(configuration)
                 .Enrich.FromLogContext();
+
+            // 文件只保存显式标记的作业事件，其他日志仍由配置中的控制台和 ES 收集。
+            var jobFilePath = configuration["WarehouseJobFile:Path"] ?? "logs/wmslog.log";
+            var retainedJobFiles = configuration.GetValue("WarehouseJobFile:RetainedFileCountLimit", 100);
+            loggerConfiguration.WriteTo.Logger(jobLogger => jobLogger
+                .Filter.ByIncludingOnly(logEvent => logEvent.Properties.TryGetValue(WarehouseJobLog.PropertyName, out var marker) &&
+                    marker is ScalarValue { Value: true })
+                .WriteTo.File(jobFilePath, rollingInterval: RollingInterval.Day, retainedFileCountLimit: retainedJobFiles));
 
             var writeToElasticSearch = configuration.GetValue("ElasticSearch:Enabled", false);
 

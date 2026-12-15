@@ -34,6 +34,8 @@ namespace WarehouseManagement.StockTasks
     public class StockTaskAppService : WarehouseManagementAppService,
          IStockTaskAppService //implement the IStockTaskAppService
     {
+        /// <summary>保存柜门和任务的关键业务事件。</summary>
+        private static Serilog.ILogger JobLog => WarehouseJobLog.For<StockTaskAppService>();
         //private readonly IRepository<StockTask, Guid> _stockTaskRepository;
         /// <summary>
         ///  注意 为了快速直接注入仓库层 规范上是不允许的
@@ -718,18 +720,18 @@ namespace WarehouseManagement.StockTasks
                     await unit.CompleteAsync();
                 }
 
-                Log.Information("留样预约已提交，准备请求开锁 | 入口={Entry} 预约={TaskId} 条码={Barcode} 类型={Model} 柜门={Door} 库位={Target}",
+                JobLog.Information("留样预约已提交，准备请求开锁 | 入口={Entry} 预约={TaskId} 条码={Barcode} 类型={Model} 柜门={Door} 库位={Target}",
                     reservedTaskId.HasValue ? "柜门卡片确认" : "扫码", task.Id, barcode, model, task.StartCellCode, task.EndCellCode);
                 var result = await _wcsApiManager.OpenDepositDoorAsync(task.StartCellCode, task.Id);
                 if (result?.Success != true)
                     throw new UserFriendlyException($"预约 {task.Id} 已保留，柜门开锁未获确认：{result?.Message ?? "WCS 无响应"}");
-                Log.Information("留样柜门开锁写入获确认，等待开启信号 | 预约={TaskId} 柜门={Door} WCS响应={Response}",
+                JobLog.Information("留样柜门开锁写入获确认，等待开启信号 | 预约={TaskId} 柜门={Door} WCS响应={Response}",
                     task.Id, task.StartCellCode, result.Message);
                 return ObjectMapper.Map<StockTask, StockTaskDto>(task);
             }
             catch (Exception ex)
             {
-                Log.Warning(ex, "留样预约或开锁受阻 | 预约={TaskId} 条码={Barcode} 类型={Model} 柜门={Door} 库位={Target}",
+                JobLog.Warning(ex, "留样预约或开锁受阻 | 预约={TaskId} 条码={Barcode} 类型={Model} 柜门={Door} 库位={Target}",
                     task?.Id ?? reservedTaskId, barcode, model, task?.StartCellCode ?? station, task?.EndCellCode ?? target);
                 throw;
             }
@@ -759,7 +761,7 @@ namespace WarehouseManagement.StockTasks
                         task.SampleDepositPhase = StockTask.SampleDepositReady;
                         order = await _stockTaskManagement.PrepareWcsStockOrderAsync(task.Id);
                         await unit.CompleteAsync();
-                        Log.Information("留样柜门已关且窗口有料，准备下发入库单 | 预约={TaskId} 订单={OrderCode} 条码={Barcode} 柜门={Door} 库位={Target}",
+                        JobLog.Information("留样柜门已关且窗口有料，准备下发入库单 | 预约={TaskId} 订单={OrderCode} 条码={Barcode} 柜门={Door} 库位={Target}",
                             task.Id, order.OrderCode, task.MaterialBoxBarcode, task.StartCellCode, task.EndCellCode);
                     }
                     else if (task.SampleDepositPhase == "AwaitingOpen" && signals.DoorState == false)
@@ -767,7 +769,7 @@ namespace WarehouseManagement.StockTasks
                         task.SampleDepositPhase = "AwaitingClose";
                         await _stockTaskRepository.UpdateAsync(task, true);
                         await unit.CompleteAsync();
-                        Log.Information("留样柜门已打开，等待放料关门 | 预约={TaskId} 条码={Barcode} 柜门={Door} 有料={HasArchive}",
+                        JobLog.Information("留样柜门已打开，等待放料关门 | 预约={TaskId} 条码={Barcode} 柜门={Door} 有料={HasArchive}",
                             task.Id, task.MaterialBoxBarcode, task.StartCellCode, signals.HasArchive);
                     }
                 }
@@ -776,7 +778,7 @@ namespace WarehouseManagement.StockTasks
                 {
                     if (!await _stockTaskManagement.SendWcsStockOrderAsync(order))
                         throw new UserFriendlyException("WCS 未确认留样入库单，请按预约号核对 WCS 订单状态");
-                    Log.Information("WCS 已确认留样入库单 | 预约={TaskId} 订单={OrderCode} 柜门={Door} 库位={Target}",
+                    JobLog.Information("WCS 已确认留样入库单 | 预约={TaskId} 订单={OrderCode} 柜门={Door} 库位={Target}",
                         task.Id, order.OrderCode, task.StartCellCode, task.EndCellCode);
                 }
                 var result = ObjectMapper.Map<StockTask, StockTaskDto>(task);
@@ -786,7 +788,7 @@ namespace WarehouseManagement.StockTasks
             }
             catch (Exception ex)
             {
-                Log.Warning(ex, "留样放料检查或下发受阻 | 预约={TaskId} 阶段={Phase} 条码={Barcode} 柜门={Door} 库位={Target} 订单={OrderCode}",
+                JobLog.Warning(ex, "留样放料检查或下发受阻 | 预约={TaskId} 阶段={Phase} 条码={Barcode} 柜门={Door} 库位={Target} 订单={OrderCode}",
                     taskId, task?.SampleDepositPhase, task?.MaterialBoxBarcode, task?.StartCellCode, task?.EndCellCode, order?.OrderCode);
                 throw;
             }
@@ -816,7 +818,7 @@ namespace WarehouseManagement.StockTasks
 
             var cancelled = await _stockTaskManagement.SetAsCancelAsync(task.Id);
             await unit.CompleteAsync();
-            Log.Information("一体机留样预约已取消 | 预约={TaskId} 条码={Barcode} 柜门={Door} 库位={Target}",
+            JobLog.Information("一体机留样预约已取消 | 预约={TaskId} 条码={Barcode} 柜门={Door} 库位={Target}",
                 cancelled.Id, cancelled.MaterialBoxBarcode, cancelled.StartCellCode, cancelled.EndCellCode);
             return ObjectMapper.Map<StockTask, StockTaskDto>(cancelled);
         }
@@ -1229,7 +1231,7 @@ namespace WarehouseManagement.StockTasks
             }
 
             await CurrentUnitOfWork.SaveChangesAsync();
-            Log.Debug("用户创建了等待执行的批量出库计划，ID:" + plan.Id + "  方法名:" + System.Reflection.MethodBase.GetCurrentMethod().Name);
+            JobLog.Information("用户创建了等待执行的批量出库计划 | 计划={PlanId}", plan.Id);
             return true;
         }
 

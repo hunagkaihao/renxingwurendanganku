@@ -19,11 +19,12 @@ Serilog:
       Microsoft.EntityFrameworkCore: Error
   WriteTo:
     - Name: Console
-    - Name: File
-      Args:
-        path: logs/wmslog.log
-        rollingInterval: Day
-        retainedFileCountLimit: 100
+
+# 只写入显式标记的仓库作业事件。每日轮转。
+# 合并旧现场配置时，移除 Serilog.WriteTo 中旧的 File 项。
+WarehouseJobFile:
+  Path: logs/wmslog.log
+  RetainedFileCountLimit: 100
 
 # 应用地址及跨域来源。
 App:

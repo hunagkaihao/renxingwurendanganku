@@ -38,6 +38,8 @@ namespace WarehouseManagement.StockTasks
 {
     public class StockTaskManager : StockTaskDomainService
     {
+        /// <summary>保存出入库任务下发和实际状态变化。</summary>
+        private static Serilog.ILogger JobLog => WarehouseJobLog.For<StockTaskManager>();
         /// <summary>
         /// 将 WMS 业务任务类型转换为发送给 WCS 的粗粒度任务类型。
         /// WCS 当前只接收该值，实际类型仍由起点和终点推导。
@@ -200,7 +202,7 @@ namespace WarehouseManagement.StockTasks
                 //return null;
                 entity.SetAsCancel();
                 StockTask stockTaskRtn = await _stockTaskRepository.UpdateAsync(entity);
-                Log.Warning($"{_currentUser?.UserName}将任务:{stockTaskRtn?.Id.ToString()}的状态设置为已取消。");
+                JobLog.Information("任务已取消 | 操作人={UserName} 任务={TaskId}", _currentUser?.UserName, stockTaskRtn.Id);
                 return stockTaskRtn;
             }
             else
@@ -211,7 +213,7 @@ namespace WarehouseManagement.StockTasks
                 //await _wcsApiManager.ForceDone(entity.Id);
                 //await _wcsApiManager.Restart();
                 StockTask stockTaskRtn = await _stockTaskRepository.UpdateAsync(entity);
-                Log.Warning($"{_currentUser?.UserName}将任务:{stockTaskRtn?.Id.ToString()}的状态设置为已取消。");
+                JobLog.Information("任务已取消 | 操作人={UserName} 任务={TaskId}", _currentUser?.UserName, stockTaskRtn.Id);
                 return stockTaskRtn;
             }  
         }
@@ -443,13 +445,12 @@ namespace WarehouseManagement.StockTasks
                     entity.StartCellCode = boundCell.CellCode;
                 }
                 entity = await _stockTaskRepository.InsertAsync(entity, true);
-                Log.Debug($"任务号:[{entity.Id}] 物料码:[{materialBox.MaterialBoxBarcode}] " +
-                          $"创建入库任务成功,物料信息: {JsonConvert.SerializeObject(entity)}");
+                JobLog.Information("已创建入库任务 | 任务={TaskId} 条码={Barcode}", entity.Id, materialBox.MaterialBoxBarcode);
                 return await _stockTaskRepository.UpdateAsync(entity, true);
             }
             catch (Exception ex)
             {
-                Log.Error($"Box:{materialBox.MaterialBoxBarcode} CreateStockIn is fail ErrorMsg: {ex.Message}");
+                JobLog.Error(ex, "创建入库任务失败 | 条码={Barcode}", materialBox.MaterialBoxBarcode);
                 throw new UserFriendlyException(message: "创建入库任务失败");
             }
 
@@ -691,19 +692,27 @@ namespace WarehouseManagement.StockTasks
         /// <summary>将已落库的出入库任务下发至 WCS，允许 WCS 直接回调。</summary>
         public async Task<bool> SendWcsStockOrderAsync(StockOrderCreateDto stockOrder)
         {
-            var result = await _wcsApiManager.StockOrderCreate(stockOrder);
-
-            if (result == null)
+            try
             {
-                return false;
-            }
+                var result = await _wcsApiManager.StockOrderCreate(stockOrder);
 
-            if (!result.Success)
+                if (result == null)
+                {
+                    JobLog.Warning("WCS 未返回订单回执 | 订单={OrderCode}", stockOrder.OrderCode);
+                    return false;
+                }
+
+                if (!result.Success)
+                    throw new UserFriendlyException(result.Message);
+
+                JobLog.Information("WCS 已确认出入库订单 | 订单={OrderCode} 回执={Response}", stockOrder.OrderCode, result.Message);
+                return true;
+            }
+            catch (Exception ex)
             {
-                throw new UserFriendlyException(result.Message);
+                JobLog.Warning(ex, "WCS 出入库订单下发失败 | 订单={OrderCode}", stockOrder.OrderCode);
+                throw;
             }
-
-            return true;
         }
 
         /// <summary>
@@ -724,7 +733,7 @@ namespace WarehouseManagement.StockTasks
                 var materialBox = await _materialBoxManager.GetMaterialBoxByRfidCode(pendingTask.MaterialBoxBarcode);
                 if (materialBox == null || string.IsNullOrWhiteSpace(materialBox.CellModel))
                 {
-                    Log.Warning($"批量出库任务 {pendingTask.Id} 的物料容器或物料类型不存在，保留等待状态。");
+                    JobLog.Warning("批量出库任务的物料容器或类型不存在，保留等待状态 | 任务={TaskId}", pendingTask.Id);
                     continue;
                 }
 
@@ -809,11 +818,14 @@ namespace WarehouseManagement.StockTasks
             {
                 entity = new StockTask(taskTypeCode, materialBox.MaterialBoxBarcode, startCell.CellCode, startCell.Id);
                 
-                return await _stockTaskRepository.InsertAsync(entity, true);
+                entity = await _stockTaskRepository.InsertAsync(entity, true);
+                JobLog.Information("已创建出库任务 | 任务={TaskId} 条码={Barcode} 起始库位={StartCell}",
+                    entity.Id, materialBox.MaterialBoxBarcode, startCell.CellCode);
+                return entity;
             }
             catch (Exception ex)
             {
-                Log.Error($"Box:{materialBox.MaterialBoxBarcode} CreateStockIn is fail ErrorMsg: {ex.Message}");
+                JobLog.Error(ex, "创建出库任务失败 | 条码={Barcode}", materialBox.MaterialBoxBarcode);
                 throw new UserFriendlyException(message: "创建出库任务失败");
             }
 
@@ -861,10 +873,14 @@ namespace WarehouseManagement.StockTasks
             if (entity.IsDeleted)
                 return null;
 
+            var previousStatus = entity.TaskStatus;
             // 盘点任务仍由专用的结果确认流程收尾。
             if (entity.TaskTypeCode != TaskType.HpAnnualCheckDown)
                 entity = await ApplyWcsStatusAsync(entity, status);
             await unitOfWork.CompleteAsync();
+            if (entity.TaskStatus != previousStatus)
+                JobLog.Information("WCS 任务状态已更新 | 任务={TaskId} 条码={Barcode} 状态={PreviousStatus} → {CurrentStatus} WCS状态={WcsStatus}",
+                    stockTaskId, entity.MaterialBoxBarcode, previousStatus, entity.TaskStatus, status);
             return entity;
         }
 
@@ -924,7 +940,7 @@ namespace WarehouseManagement.StockTasks
                         else
                         {
                             // 尚未定义库存收尾的任务类型只记录告警，不擅自修改库存。
-                            Log.Warning($"Task:{stockTaskId} 类型 {entity.TaskTypeCode} 尚未实现完成库存处理。");
+                            JobLog.Warning("任务类型尚未实现完成库存处理 | 任务={TaskId} 类型={TaskType}", stockTaskId, entity.TaskTypeCode);
                         }
                         break;
 
@@ -969,6 +985,7 @@ namespace WarehouseManagement.StockTasks
             }
             catch(Exception ex)
             {
+                JobLog.Error(ex, "处理 WCS 任务状态失败 | 任务={TaskId} WCS状态={WcsStatus}", stockTaskId, status);
                 throw new UserFriendlyException(ex.Message);
             }
         }

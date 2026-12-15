@@ -19,6 +19,9 @@ namespace WarehouseManagement.WcsTasks
 {
     public class WcsApiManager : WcsTaskDomainService
     {
+        /// <summary>记录下发到 WCS 的作业指令。</summary>
+        private static Serilog.ILogger JobLog => WarehouseJobLog.For<WcsApiManager>();
+
         private static readonly ConcurrentDictionary<string, DateTime> SimulationOrders = new();
         private readonly IHttpClientFactory _httpClientFactory;
         /// <summary>现场确认的 WMS 库位到物理地址及产品号的映射。</summary>
@@ -125,14 +128,8 @@ namespace WarehouseManagement.WcsTasks
             if (WCSSimulation)
             {
                 SimulationOrders[order.OrderCode] = DateTime.Now;
-                Log.Information($"WCS 虚拟创建任务: " +
-                                $"任务id=[{order.OrderCode}], " +
-                                $"物料码=[{order.PlateCode}], " +
-                                $"起始位置=[{order.StartNode}], " +
-                                $"目标位置=[{order.EndNode}], " +
-                                $"任务类型=[{order.TaskType}], " +
-                                $"产品号=[{order.ProductType}], " +
-                                $"优先级=[{order.Priority}]");
+                JobLog.Information("WCS 模拟下发出入库指令 | 任务={OrderCode} 条码={Barcode} 起点={StartNode} 终点={EndNode} 类型={TaskType} 产品号={ProductType} 优先级={Priority}",
+                    order.OrderCode, order.PlateCode, order.StartNode, order.EndNode, order.TaskType, order.ProductType, order.Priority);
 
                 return new ResultWcsTaskDto(true, "WCS 虚拟创建任务");
             }
@@ -142,7 +139,8 @@ namespace WarehouseManagement.WcsTasks
                 return null;
             }
 
-            Log.Information($"WCS创建出入库订单号：[{order.OrderCode}] 物料编号: [{order.PlateCode}] 开始位置: [{order.StartNode}] 终点位置: [{order.EndNode}] 产品号: [{order.ProductType}]");
+            JobLog.Information("WCS 下发出入库指令 | 任务={OrderCode} 条码={Barcode} 起点={StartNode} 终点={EndNode} 类型={TaskType} 产品号={ProductType} 优先级={Priority}",
+                order.OrderCode, order.PlateCode, order.StartNode, order.EndNode, order.TaskType, order.ProductType, order.Priority);
             var response =await _httpClientFactory.PostAsync<StockOrderCreateDto, ResultWcsTaskDto>("TTWCS",
                     $"{WCSServer}/wcs/dispatch/order/stockOrderCreate", order);
 
@@ -166,7 +164,7 @@ namespace WarehouseManagement.WcsTasks
             {
                 foreach (OrderDto segment in checkOrderCreate.Orders.OrderBy(x => x.Sequence))
                 {
-                    Log.Information(
+                    JobLog.Information(
                         "WCS虚拟下发盘点扫描段成功：QueryCode={QueryCode}, OrderCode={OrderCode}, Start={Start}, End={End}, Sequence={Sequence}",
                         queryCode,
                         segment.OrderCode,
@@ -207,7 +205,7 @@ namespace WarehouseManagement.WcsTasks
                     Priority = checkOrderCreate.Priority
                 };
 
-                Log.Information(
+                JobLog.Information(
                     "向WCS下发盘点扫描段：QueryCode={QueryCode}, OrderCode={OrderCode}, Start={Start}, End={End}, Sequence={Sequence}",
                     queryCode, segment.OrderCode, request.StartCellCode, request.EndCellCode, segment.Sequence);
 
@@ -217,7 +215,11 @@ namespace WarehouseManagement.WcsTasks
                     request);
 
                 if (lastResponse == null || !lastResponse.Success)
+                {
+                    JobLog.Warning("WCS 未接受盘点扫描段 | 查询码={QueryCode} 订单={OrderCode} 回执={WcsMessage}",
+                        queryCode, segment.OrderCode, lastResponse?.Message);
                     return lastResponse ?? new ResultWcsTaskDto(false, $"盘点扫描段{segment.OrderCode}下发失败");
+                }
             }
 
             // 所有扫描段使用同一个查询码，WMS 后续只需按该查询码获取整批实际扫描结果。
@@ -388,7 +390,7 @@ namespace WarehouseManagement.WcsTasks
                 return null;
             }
 
-            Log.Information("WCS订单强制结束");
+            JobLog.Information("请求 WCS 强制结束订单 | 订单={OrderCode}", taskId);
             OrderCodeDto orderCode = new OrderCodeDto();
             orderCode.OrderCode = taskId.ToString();
             var response =
@@ -410,7 +412,7 @@ namespace WarehouseManagement.WcsTasks
                 return null;
             }
 
-            Log.Information("WCS订单取消");
+            JobLog.Information("请求 WCS 取消订单 | 订单={OrderCode}", taskId);
             OrderCodeDto orderCode = new OrderCodeDto();
             orderCode.OrderCode = taskId.ToString();
             var response =
@@ -428,7 +430,7 @@ namespace WarehouseManagement.WcsTasks
         {
             if (WCSSimulation)
             {
-                Log.Information($"WCS 虚拟打开柜门: OrderCode={openDoor}");
+                JobLog.Information("WCS 模拟打开取样柜门 | 订单={OrderCode}", openDoor?.OrderCode);
                 return new ResultWcsTaskDto(true, "WCS 虚拟打开柜门");
             }
 
@@ -438,11 +440,13 @@ namespace WarehouseManagement.WcsTasks
                 return null;
             }
 
-            Log.Information("WCS打开取柜门");
+            JobLog.Information("请求 WCS 打开取样柜门 | 订单={OrderCode}", openDoor?.OrderCode);
             var response =
                 await _httpClientFactory.PostAsync<OpenDoorDto, ResultWcsTaskDto>("TTWCS",
                     $"{WCSServer}/wcs/dispatch/order/doorCanOpenByOrder", openDoor);
 
+            JobLog.Information("WCS 取样开门回执 | 订单={OrderCode} 成功={Success} 回执={Response}",
+                openDoor?.OrderCode, response?.Success, response?.Message);
             return response;
         }
 
@@ -456,7 +460,7 @@ namespace WarehouseManagement.WcsTasks
         {
             if (WCSSimulation)
             {
-                Log.Information($"WCS 虚拟开柜门: OrderCode={orderCode}");
+                JobLog.Information("WCS 模拟打开取样柜门 | 订单={OrderCode}", orderCode?.OrderCode);
                 return new OpenDoorForOrderDto
                 {
                     success = true,
@@ -470,11 +474,13 @@ namespace WarehouseManagement.WcsTasks
                 return null;
             }
 
-            Log.Information("WCS打开取柜门");
+            JobLog.Information("请求 WCS 打开取样柜门 | 订单={OrderCode}", orderCode?.OrderCode);
             var response =
                 await _httpClientFactory.PostAsync<OpenDoorDto, OpenDoorForOrderDto>("TTWCS",
                     $"{WCSServer}/wcs/dispatch/order/doorCanOpenByOrder", orderCode);
 
+            JobLog.Information("WCS 取样开门回执 | 订单={OrderCode} 成功={Success} 回执={Response}",
+                orderCode?.OrderCode, response?.success, response?.message);
             return response;
         }
 
