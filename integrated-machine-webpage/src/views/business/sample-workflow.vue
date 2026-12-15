@@ -326,6 +326,8 @@ export default class SampleWorkflow extends AbpBase {
   refreshConfigError = '';
   /** 合并重复任务查询；写操作完成后会等待旧查询并重新读取。 */
   private taskRequest: Promise<void> | null = null;
+  /** 取样页首次确认本次任务异常结束的时间，单位毫秒。 */
+  private sampleOutExceptionSeenAt = new Map<number, number>();
   /** 库存请求序号，防止较慢的旧查询覆盖新的查询结果。 */
   private inventorySequence = 0;
 
@@ -334,7 +336,9 @@ export default class SampleWorkflow extends AbpBase {
   /** 有未结束的留样或取样任务时缩短刷新间隔，空闲时沿用 WMS 配置。 */
   get taskPollInterval(): number {
     const configuredInterval = this.direction === 'in' ? this.retentionRefreshInterval : this.samplingRefreshInterval;
-    return this.tasks.some(task => !sampleTaskEnded(task)) ? Math.min(3000, configuredInterval) : configuredInterval;
+    if (this.tasks.some(task => !sampleTaskEnded(task))) return Math.min(3000, configuredInterval);
+    return this.direction === 'out' && this.tasks.some(task => task.taskStatusString === 'ExceptionComplete')
+      ? Math.min(60000, configuredInterval) : configuredInterval;
   }
   /** 已登录会话的可读账号。 */
   get userName() { return this.$store.state.session.user ? this.$store.state.session.user.userName : ''; }
@@ -481,8 +485,10 @@ export default class SampleWorkflow extends AbpBase {
         const tasks = await readSampleTasks(this.cancellation!.token);
         if (!this.alive) return;
         const previous = this.tasks;
-        const trackedBarcode = this.awaitingBarcode || (this.selectedTask && this.selectedTask.materialBarcode);
-        const trackedId = this.awaitingBarcode ? null : this.selectedTaskId;
+        const selected = this.selectedTask;
+        const trackedBarcode = this.awaitingBarcode || (selected &&
+          (this.direction !== 'out' || selected.taskStatusString !== 'ExceptionComplete') && selected.materialBarcode);
+        const trackedId = this.awaitingBarcode && this.direction === 'in' ? null : this.selectedTaskId;
         if (trackedBarcode && !tasks.some(task => task.materialBarcode === trackedBarcode &&
           (!trackedId || task.id === trackedId) && sampleTaskMatches(task, this.direction))) {
           const history = await readSampleTaskHistory(trackedBarcode, this.cancellation!.token);
@@ -495,7 +501,8 @@ export default class SampleWorkflow extends AbpBase {
         const byId = new Map<number, SampleTask>();
         previous.filter(sampleTaskEnded).slice(0, 10).forEach(task => byId.set(task.id, task));
         tasks.filter(task => sampleTaskMatches(task, this.direction)).forEach(task => byId.set(task.id, task));
-        this.tasks = Array.from(byId.values()).sort((a, b) => b.id - a.id);
+        const sortedTasks = Array.from(byId.values()).sort((a, b) => b.id - a.id);
+        this.tasks = this.direction === 'out' ? this.hideOldSampleOutExceptions(sortedTasks, previous) : sortedTasks;
         this.tasksFresh = true; this.readError = '';
         const accepted = this.awaitingBarcode && this.tasks.find(task => task.materialBarcode === this.awaitingBarcode);
         if (accepted) { this.selectedTaskId = accepted.id; this.awaitingBarcode = ''; }
@@ -511,6 +518,26 @@ export default class SampleWorkflow extends AbpBase {
       }
     })();
     try { await this.taskRequest; } finally { this.taskRequest = null; if (this.alive) this.loading = false; }
+  }
+  /** 仅短暂保留本页跟踪到的取样异常，方便查看刚结束的任务。 */
+  private hideOldSampleOutExceptions(tasks: SampleTask[], previous: SampleTask[]): SampleTask[] {
+    const now = Date.now();
+    const trackedIds = new Set(previous.filter(task => !sampleTaskEnded(task) || task.id === this.selectedTaskId)
+      .map(task => task.id));
+    const recent = new Map<number, number>();
+    const visible = tasks.filter(task => {
+      if (task.taskStatusString !== 'ExceptionComplete') return true;
+
+      const firstSeen = this.sampleOutExceptionSeenAt.get(task.id);
+      if (firstSeen === undefined && !trackedIds.has(task.id)) return false;
+      const seenAt = firstSeen === undefined ? now : firstSeen;
+      if (now - seenAt >= 60000) return false;
+
+      recent.set(task.id, seenAt);
+      return true;
+    });
+    this.sampleOutExceptionSeenAt = recent;
+    return visible;
   }
   /** 读取实际柜门清单，失败不会退回硬编码设备编号。 */
   async loadStations() {
