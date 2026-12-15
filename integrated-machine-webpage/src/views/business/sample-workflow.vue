@@ -715,6 +715,7 @@ export default class SampleWorkflow extends AbpBase {
       this.wmsOnly || !this.tasksFresh || !this.alive) return;
     this.submitting = true; this.actionError = ''; this.notice = '';
     const barcode = sampleBarcode(this.barcode);
+    let reservationRequested = false;
     try {
       const duplicate = this.direction === 'out' ? this.findActiveSampleOut(barcode, this.cellCode) :
         this.tasks.find(task => !sampleTaskEnded(task) && task.taskStatusString !== 'WaitingExecute' && task.materialBarcode === barcode);
@@ -727,6 +728,7 @@ export default class SampleWorkflow extends AbpBase {
         if (!model) throw new Error('无法匹配留样类型，请选择膜料或粒料。');
         if (this.inboundCellParts[0] && !this.inboundCellCode)
           throw new Error('请选择完整且符合留样类型的货架库位，或将列切换为自动分配。');
+        reservationRequested = true;
         const task = await beginSampleDeposit(barcode, model, this.stationCode, this.inboundCellCode, this.cancellation!.token);
         if (!this.alive) return;
         this.tasks = [task, ...this.tasks.filter(item => item.id !== task.id)];
@@ -755,7 +757,16 @@ export default class SampleWorkflow extends AbpBase {
       if (this.direction === 'out' && this.alive) await this.loadInventory();
     } catch (error) {
       if (this.alive && !axios.isCancel(error)) this.actionError = sampleWorkflowError(error);
-    } finally { if (this.alive) this.submitting = false; }
+    } finally {
+      if (this.alive) {
+        this.submitting = false;
+        if (reservationRequested) this.$nextTick(() => {
+          if (!this.alive || this.reservedDoorConfirmation || this.manualDepositConfirmation || this.cancelDepositConfirmation) return;
+          const barcodeInput = this.$refs.barcode as HTMLInputElement | undefined;
+          if (barcodeInput && !barcodeInput.disabled) barcodeInput.focus();
+        });
+      }
+    }
   }
   /** 显式按所选任务授权开门，响应成功后仍等待真实状态，不自行设置“已打开”。 */
   async openDoor() {
