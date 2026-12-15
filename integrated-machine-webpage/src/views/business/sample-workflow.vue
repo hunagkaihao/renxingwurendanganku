@@ -201,7 +201,7 @@
 </template>
 
 <script lang="ts">
-import { Component, Prop } from 'vue-property-decorator';
+import { Component, Prop, Watch } from 'vue-property-decorator';
 import axios, { CancelTokenSource } from 'axios';
 import Cookies from 'js-cookie';
 import AbpBase from '../../lib/abpbase';
@@ -331,6 +331,11 @@ export default class SampleWorkflow extends AbpBase {
 
   /** 当前操作名称。 */
   get operation() { return this.direction === 'in' ? '留样' : '取样'; }
+  /** 有未结束的留样任务时缩短刷新间隔，空闲时沿用 WMS 配置。 */
+  get taskPollInterval(): number {
+    if (this.direction === 'out') return this.samplingRefreshInterval;
+    return this.tasks.some(task => !sampleTaskEnded(task)) ? Math.min(3000, this.retentionRefreshInterval) : this.retentionRefreshInterval;
+  }
   /** 已登录会话的可读账号。 */
   get userName() { return this.$store.state.session.user ? this.$store.state.session.user.userName : ''; }
   /** 仅从实际任务集合取得当前任务。 */
@@ -517,7 +522,20 @@ export default class SampleWorkflow extends AbpBase {
   /** 每次查询完成后再安排下一次，保持单次任务轮询。 */
   async poll() {
     await this.loadTasks();
-    if (this.alive) this.pollTimer = setTimeout(() => this.poll(), this.direction === 'in' ? this.retentionRefreshInterval : this.samplingRefreshInterval);
+    if (this.alive) this.scheduleTaskPoll();
+  }
+  /** 活动任务出现或结束时，及时按新间隔重排已有定时器。 */
+  @Watch('taskPollInterval')
+  onTaskPollIntervalChanged() {
+    if (this.alive && this.pollTimer !== null) this.scheduleTaskPoll();
+  }
+  /** 定时器触发后清空自身标记，查询期间由 poll 安排下一轮。 */
+  private scheduleTaskPoll() {
+    clearTimeout(this.pollTimer);
+    this.pollTimer = setTimeout(() => {
+      this.pollTimer = null;
+      this.poll();
+    }, this.taskPollInterval);
   }
   /** 已观察到开门的待执行预约可以手动触发复查。 */
   canManuallyCreateDeposit(task: SampleTask): boolean {
