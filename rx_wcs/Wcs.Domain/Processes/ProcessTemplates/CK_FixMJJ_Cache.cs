@@ -35,34 +35,34 @@ namespace Wcs.Processes.ProcessTemplates
             {
                 ProcessId = Process.Id,
                 Sequence = 3,
-                NodeCode = "18001",
-                JobWorkerId = 2,
-                JobCmdId = 16,
+                NodeCode = EndNode,
+                JobWorkerId = 1,
+                JobCmdId = 1,
                 NextTrueStep = 4,
-                NextFalseStep = 5,
-                Describe = "判断是否是最后一个出库任务"
+                NextFalseStep = 0,
+                Describe = "取档口打开"
             };
             DispatchProcessStep detail4 = new DispatchProcessStep(Process.Id * 20 + 4)
             {
                 ProcessId = Process.Id,
                 Sequence = 4,
-                NodeCode = "13001",
-                JobWorkerId = 1,
-                JobCmdId = 2,
+                NodeCode = "18001",
+                JobWorkerId = 2,
+                JobCmdId = 16,
                 NextTrueStep = 5,
                 NextFalseStep = 0,
-                Describe = "龙门回原点"
+                Describe = "判断是否是最后一个出库任务"
             };
             DispatchProcessStep detail5 = new DispatchProcessStep(Process.Id * 20 + 5)
             {
                 ProcessId = Process.Id,
                 Sequence = 5,
-                NodeCode = $"{EndNode}",
+                NodeCode = "13001",
                 JobWorkerId = 1,
-                JobCmdId = 1,
+                JobCmdId = 2,
                 NextTrueStep = 0,
                 NextFalseStep = 0,
-                Describe = "取档口打开"
+                Describe = "龙门回原点"
             };
 
             Details.Add(detail1);
@@ -90,7 +90,7 @@ namespace Wcs.Processes.ProcessTemplates
             DispatchProcessStepPrecondition precondition3 = new DispatchProcessStepPrecondition()
             {
                 ProcessId = Process.Id,
-                Sequence = 4,
+                Sequence = 5,
                 ConditionName = "Plc1.Lm_State",
                 ConditionValue = "1",
                 Describe = "龙门回原点前，龙门须处于空闲状态"
@@ -116,19 +116,19 @@ namespace Wcs.Processes.ProcessTemplates
             {
                 ProcessId = Process.Id,
                 Sequence = 3,
-                Resource = $"13001,18001"
+                Resource = EndNode
             };
             DispatchProcessStepResource resource4 = new DispatchProcessStepResource()
             {
                 ProcessId = Process.Id,
                 Sequence = 4,
-                Resource = $"13001"
+                Resource = "13001,18001"
             };
             DispatchProcessStepResource resource5 = new DispatchProcessStepResource()
             {
                 ProcessId = Process.Id,
                 Sequence = 5,
-                Resource = $"{EndNode}"
+                Resource = "13001"
             };
 
             Resources.Add(resource1);

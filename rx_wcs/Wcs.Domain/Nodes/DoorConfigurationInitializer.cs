@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.Uow;
@@ -10,10 +11,11 @@ using Wcs.Dispatch;
 using Wcs.Nodes.Models;
 using Wcs.Processes.Models;
 using Wcs.Processes.ProcessTemplates;
+using Wcs.Tasks.Models;
 
 namespace Wcs.Nodes;
 
-/// <summary>补齐配置门及缺失流程，修正膜料柜门的历史重名标签；不删除停用门或历史记录。</summary>
+/// <summary>补齐配置门及缺失流程，修正历史重名标签和旧版标准出库流程。</summary>
 public class DoorConfigurationInitializer : ITransientDependency
 {
     private readonly DoorConfiguration _doors;
@@ -23,14 +25,18 @@ public class DoorConfigurationInitializer : ITransientDependency
     private readonly IRepository<DispatchProcessStepPrecondition, int> _conditions;
     private readonly IRepository<DispatchProcessStepResource, int> _resources;
     private readonly IUnitOfWorkManager _uow;
+    private readonly IRepository<DispatchTask, int> _tasks;
+    private readonly ILogger<DoorConfigurationInitializer> _logger;
 
     public DoorConfigurationInitializer(DoorConfiguration doors, IRepository<DispatchNode, int> nodes,
         IRepository<DispatchProcess, int> processes, IRepository<DispatchProcessStep, int> steps,
         IRepository<DispatchProcessStepPrecondition, int> conditions,
-        IRepository<DispatchProcessStepResource, int> resources, IUnitOfWorkManager uow)
+        IRepository<DispatchProcessStepResource, int> resources, IUnitOfWorkManager uow,
+        IRepository<DispatchTask, int> tasks, ILogger<DoorConfigurationInitializer> logger)
     {
         _doors = doors; _nodes = nodes; _processes = processes; _steps = steps;
         _conditions = conditions; _resources = resources; _uow = uow;
+        _tasks = tasks; _logger = logger;
     }
 
     public async Task EnsureAsync()
@@ -44,6 +50,7 @@ public class DoorConfigurationInitializer : ITransientDependency
         int nextNodeId = Math.Max(1000, nodes.Select(n => n.Id).DefaultIfEmpty(0).Max() + 1);
         int nextProcessId = processes.Select(p => p.Id).DefaultIfEmpty(0).Max() + 1;
         int nextStepId = steps.Select(s => s.Id).DefaultIfEmpty(0).Max() + 1;
+        int firstNewProcessId = nextProcessId;
 
         foreach (string code in _doors.Codes)
         {
@@ -150,6 +157,54 @@ public class DoorConfigurationInitializer : ITransientDependency
                 }
             }
         }
+        // 同一事务内先保存新复制的流程，避免升级时把待插入的工步标记为更新。
+        if (nextProcessId != firstNewProcessId) await unit.SaveChangesAsync();
+
+        var activeTasks = await _tasks.GetListAsync(task => task.State == EnumDispatchTaskState.Created ||
+            task.State == EnumDispatchTaskState.ToJobs || task.State == EnumDispatchTaskState.WaitingDo ||
+            task.State == EnumDispatchTaskState.Doing);
+        var activeProcessIds = activeTasks.Select(task => task.ProcessId).ToHashSet();
+        foreach (var process in processes.Where(p => p.StartNodeCode == "15001" && _doors.Contains(p.EndNodeCode)))
+        {
+            var processSteps = steps.Where(step => step.ProcessId == process.Id).OrderBy(step => step.Sequence).ToList();
+            await MoveOutboundOpenBeforeHomingAsync(process, processSteps, conditions, resources, activeProcessIds);
+        }
         await unit.CompleteAsync();
+    }
+
+    /// <summary>更新旧版标准出库路径，将开门移到放货和回零判断之间，保留各工步的前置条件及资源。</summary>
+    private async Task MoveOutboundOpenBeforeHomingAsync(DispatchProcess process, List<DispatchProcessStep> steps,
+        List<DispatchProcessStepPrecondition> conditions, List<DispatchProcessStepResource> resources, HashSet<int> activeProcessIds)
+    {
+        var legacyPath = new[] { (1, 9, 2, 0), (2, 10, 3, 0), (3, 16, 4, 5), (4, 2, 5, 0), (5, 1, 0, 0) };
+        if (!steps.Select(step => (step.Sequence, step.JobCmdId, step.NextTrueStep, step.NextFalseStep)).SequenceEqual(legacyPath) ||
+            steps[4].NodeCode != process.EndNodeCode) return;
+        if (activeProcessIds.Contains(process.Id))
+        {
+            // 任务的 Jobs 保存旧工步顺序，执行时仍按流程读取对应资源和条件。
+            _logger.LogWarning("出库流程 {ProcessId}（柜门 {DoorCode}）仍有活动任务，任务结束后重启 WCS 更新开门顺序",
+                process.Id, process.EndNodeCode);
+            return;
+        }
+
+        steps[2].Sequence = 4;
+        steps[2].NextTrueStep = 5;
+        steps[2].NextFalseStep = 0;
+        steps[3].Sequence = 5;
+        steps[3].NextTrueStep = 0;
+        steps[4].Sequence = 3;
+        steps[4].NextTrueStep = 4;
+        foreach (var step in steps.Skip(2)) await _steps.UpdateAsync(step);
+
+        foreach (var condition in conditions.Where(c => c.ProcessId == process.Id && c.Sequence is >= 3 and <= 5))
+        {
+            condition.Sequence = condition.Sequence == 5 ? 3 : condition.Sequence + 1;
+            await _conditions.UpdateAsync(condition);
+        }
+        foreach (var resource in resources.Where(r => r.ProcessId == process.Id && r.Sequence is >= 3 and <= 5))
+        {
+            resource.Sequence = resource.Sequence == 5 ? 3 : resource.Sequence + 1;
+            await _resources.UpdateAsync(resource);
+        }
     }
 }
