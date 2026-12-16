@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Serilog;
+using Serilog.Debugging;
 using Serilog.Events;
 using Serilog.Exceptions;
 using Serilog.Exceptions.Core;
@@ -23,13 +24,7 @@ namespace Lion.AbpPro.Extensions
                 .ReadFrom.Configuration(configuration)
                 .Enrich.FromLogContext();
 
-            // 文件只保存显式标记的作业事件，其他日志仍由配置中的控制台和 ES 收集。
-            var jobFilePath = configuration["WarehouseJobFile:Path"] ?? "logs/wmslog.log";
-            var retainedJobFiles = configuration.GetValue("WarehouseJobFile:RetainedFileCountLimit", 100);
-            loggerConfiguration.WriteTo.Logger(jobLogger => jobLogger
-                .Filter.ByIncludingOnly(logEvent => logEvent.Properties.TryGetValue(WarehouseJobLog.PropertyName, out var marker) &&
-                    marker is ScalarValue { Value: true })
-                .WriteTo.File(jobFilePath, rollingInterval: RollingInterval.Day, retainedFileCountLimit: retainedJobFiles));
+            ConfigureWarehouseJobFile(loggerConfiguration, configuration);
 
             var writeToElasticSearch = configuration.GetValue("ElasticSearch:Enabled", false);
 
@@ -58,6 +53,30 @@ namespace Lion.AbpPro.Extensions
             loggerConfiguration.Enrich.FromLogContext().Enrich.WithExceptionDetails().WriteTo
                 .Elasticsearch(BuildElasticSearchSinkOptions(esUrl, indexFormat, esUserName, esPassword));
             loggerConfiguration.Enrich.WithProperty("Application", applicationName);
+        }
+
+        /// <summary>初始化作业文件目录，将日志系统自身的错误写到控制台，便于现场定位。</summary>
+        private static void ConfigureWarehouseJobFile(LoggerConfiguration loggerConfiguration, IConfiguration configuration)
+        {
+            SelfLog.Enable(message => Console.Error.WriteLine($"[Serilog 写入诊断] {message.TrimEnd()}"));
+            var configuredPath = configuration["WarehouseJobFile:Path"];
+            var jobFilePath = string.IsNullOrWhiteSpace(configuredPath) ? "Log/wmslog.log" : configuredPath;
+            try
+            {
+                // 相对路径以发布程序所在目录为准，避免启动方式改变日志位置。
+                jobFilePath = Path.GetFullPath(jobFilePath, AppContext.BaseDirectory);
+                Directory.CreateDirectory(Path.GetDirectoryName(jobFilePath)!);
+                var retainedJobFiles = configuration.GetValue("WarehouseJobFile:RetainedFileCountLimit", 100);
+                loggerConfiguration.WriteTo.Logger(jobLogger => jobLogger
+                    .Filter.ByIncludingOnly(logEvent => logEvent.Properties.TryGetValue(WarehouseJobLog.PropertyName, out var marker) &&
+                        marker is ScalarValue { Value: true })
+                    .WriteTo.File(jobFilePath, rollingInterval: RollingInterval.Day, retainedFileCountLimit: retainedJobFiles));
+                Console.WriteLine($"[WMS 作业日志] 路径模板：{jobFilePath}（按天轮转，仅记录仓库作业事件）");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                Console.Error.WriteLine($"[WMS 作业日志] 初始化失败，路径：{jobFilePath}，原因：{ex.Message}");
+            }
         }
 
         // 创建Es连接
