@@ -85,16 +85,13 @@ namespace WarehouseManagement.WcsTasks
             return (code, null);
         }
 
-        /// <summary>把五段码转换为 WCS 盘点使用的三段码。</summary>
-        public string GetWcsCheckCellCode(string code)
+        /// <summary>对实际下发的货架地址要求五段码，旧库存编码须先配置物理映射。</summary>
+        public (string Code, int? ProductType) ResolveWcsStockCellForDispatch(string code)
         {
-            if (!TryParsePhysicalStockCell(code, out var physical))
-                return code;
-
-            if (!_wmsStockCellCodes.TryGetValue(physical.Code, out var legacyCode))
-                throw new UserFriendlyException($"物理库位 {physical.Code} 缺少 WCS 三段库位映射");
-
-            return legacyCode;
+            var resolved = ResolveWcsStockCell(code);
+            if (!resolved.ProductType.HasValue)
+                throw new UserFriendlyException($"旧库位 {code} 缺少列-面-层-节-位映射，无法下发给 WCS");
+            return resolved;
         }
 
         /// <summary>校验并规范化五段物理码，产品号按 WCS 的物理列和面分区规则计算。</summary>
@@ -200,8 +197,8 @@ namespace WarehouseManagement.WcsTasks
                 {
                     OrderCode = segment.OrderCode,
                     QueryCode = queryCode,
-                    StartCellCode = ResolveWcsStockCell(startCellCode).Code,
-                    EndCellCode = ResolveWcsStockCell(endCellCode).Code,
+                    StartCellCode = ResolveWcsStockCellForDispatch(startCellCode).Code,
+                    EndCellCode = ResolveWcsStockCellForDispatch(endCellCode).Code,
                     Priority = checkOrderCreate.Priority
                 };
 

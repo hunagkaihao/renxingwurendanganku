@@ -9,6 +9,8 @@ using System.Linq;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.EventBus.Local;
 using Wcs.Backups;
+using Wcs.Cells;
+using Wcs.Cells.Models;
 using Wcs.Tasks;
 using Wcs.Dispatch;
 using Wcs.Orders.Models;
@@ -24,6 +26,7 @@ public class OrderManager : ISingletonDependency
     private readonly BackupManager _orderBackUpHelper;
     private readonly ILocalEventBus _eventBus;
     private readonly IUnitOfWorkManager _uowManager;
+    private readonly StockCellResolver _stockCells;
 
     public OrderManager(
         IRepository<DispatchOrder, int> orderRepository,
@@ -31,7 +34,8 @@ public class OrderManager : ISingletonDependency
         BackupManager orderBackUpHelper,
         ILocalEventBus eventBus,
         IUnitOfWorkManager uowManager,
-        ILogger<TaskManager> logger)
+        ILogger<TaskManager> logger,
+        StockCellResolver stockCells)
     {
         _orderRepository = orderRepository;
         _chkRsltRepository = chkRsltRepository;
@@ -39,6 +43,7 @@ public class OrderManager : ISingletonDependency
         _eventBus = eventBus;
         _uowManager = uowManager;
         _logger = logger;
+        _stockCells = stockCells;
     }
 
     /// <summary>
@@ -139,6 +144,7 @@ public class OrderManager : ISingletonDependency
             if (orders.Count == 0)
                 throw new Exception("需要添加的盘点订单数量为0");
 
+            var checkCells = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             foreach (DispatchOrder order in orders)
             {
                 if (order.OrderType != EnumDispatchOrderType.CheckDown)
@@ -153,6 +159,7 @@ public class OrderManager : ISingletonDependency
 
                 if (!order.Validate(out string failedReason))
                     throw new Exception(failedReason);
+                checkCells.Add(order.OrderCode, await GetCheckCellsAsync(order).ConfigureAwait(false));
             }
 
             //添加到数据库
@@ -160,8 +167,7 @@ public class OrderManager : ISingletonDependency
             {
                 await _orderRepository.InsertAsync(order).ConfigureAwait(false);
                 //将盘点结果预先写入数据库，等待更新
-                List<string> cellsToChk = order.OutputCellCodesToChk();
-                foreach (string cellCode in cellsToChk)
+                foreach (string cellCode in checkCells[order.OrderCode])
                 {
                     DispatchChkOrderRslt rslt = new DispatchChkOrderRslt(order.OrderCode, cellCode, "waiting", queryCode);
                     await AddChkOrderResultAsync(rslt).ConfigureAwait(false);
@@ -205,11 +211,11 @@ public class OrderManager : ISingletonDependency
             if (!chkOrder.Validate(out string failedReason))
                 throw new Exception(failedReason);
 
+            var cellsToChk = await GetCheckCellsAsync(chkOrder).ConfigureAwait(false);
             await _orderRepository.InsertAsync(chkOrder).ConfigureAwait(false);
             // 将盘点结果预先写入数据库，初始状态必须是 waiting。
             // 不能初始化为 empty：empty 表示 PLC 已实际扫描并确认库位为空；
             // 如果初始化为 empty，WMS 会在机械手尚未扫描时误判为盘点完成并生成盘盈盘亏结果。
-            List<string> cellsToChk = chkOrder.OutputCellCodesToChk();
             foreach (string cellCode in cellsToChk)
             {
                 DispatchChkOrderRslt rslt = new DispatchChkOrderRslt(chkOrder.OrderCode, cellCode, "waiting", queryCode);
@@ -228,6 +234,12 @@ public class OrderManager : ISingletonDependency
             return false;
         }
     }
+
+    /// <summary>根据盘点订单的地址格式生成待反馈的库位清单。</summary>
+    private Task<List<string>> GetCheckCellsAsync(DispatchOrder order) =>
+        StockCellResolver.IsPhysicalCode(order.StartNode)
+            ? _stockCells.GetPhysicalCheckCellsAsync(order.StartNode, order.EndNode)
+            : Task.FromResult(order.OutputCellCodesToChk());
 
     /// <summary>
     /// 保存盘点订单结果
@@ -317,15 +329,17 @@ public class OrderManager : ISingletonDependency
     /// 更新盘点结果
     /// </summary>
     /// <param name="orderCode"></param>
-    /// <param name="cellCode"></param>
+    /// <param name="cell">由 PLC 坐标解析出的实际库位，兼容历史盘点结果键。</param>
     /// <param name="plateCode"></param>
     /// <returns></returns>
-    public async Task<bool> UpdatePlateCodeOfChkOrderRsltAsync(string orderCode, string cellCode, string plateCode)
+    public async Task<bool> UpdatePlateCodeOfChkOrderRsltAsync(string orderCode, DispatchCell cell, string plateCode)
     {
         try
         {
+            var cellCode = _stockCells.GetPhysicalCode(cell);
+            var originalCode = cell.CellCode;
             List<DispatchChkOrderRslt> results = await _chkRsltRepository.GetListAsync(
-                o => o.OrderCode == orderCode && o.CellCode == cellCode)
+                o => o.OrderCode == orderCode && (o.CellCode == cellCode || o.CellCode == originalCode))
                 .ConfigureAwait(false);
 
             if (results.Count == 0)

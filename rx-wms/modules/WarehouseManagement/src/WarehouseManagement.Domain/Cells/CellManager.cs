@@ -80,12 +80,34 @@ namespace WarehouseManagement.Cells
         var entity = new Cell(cellCode, cellType, cellName, cellGroup, cell_x,
             cell_y, cell_z, cellStorageType, deviceCode, customCode, cellModel, warehouseId);
             if (legacyCode != null)
-            {
                 entity.Update(legacyCode, cellType, cellName, warehouseId);
-                entity.Update(cellCode, cellType, cellName, warehouseId);
+            if (cellType == nameof(CellType.Cell) && Cell.TryNormalizePhysicalCellCode(cellCode, out var normalized))
+            {
+                entity.Update(normalized, cellType, cellName, warehouseId);
                 entity.CellGroup = cellGroup;
             }
             return await _cellRepository.InsertAsync(entity);
+        }
+
+        /// <summary>按五个物理坐标上限导入 WCS 已登记库位，规格沿用 WCS 的膜料、粒料分区。</summary>
+        public async Task InitializePhysicalRackAsync(ushort column, ushort face, ushort layer, ushort section, ushort position)
+        {
+            if (column is 0 or > byte.MaxValue || face is not (1 or 2) || layer == 0 || section == 0 || position == 0)
+                throw new UserFriendlyException("请填写有效的列、面、层、节、位上限");
+
+            const int warehouseId = 1;
+            var film = await _wcsApiManager.GetRackStorageOrderAsync(warehouseId, "ML");
+            var pellets = await _wcsApiManager.GetRackStorageOrderAsync(warehouseId, "LL");
+            var locations = film.Select(code => (Code: code, Model: "ML"))
+                .Concat(pellets.Select(code => (Code: code, Model: "LL"))).Where(location =>
+                    Cell.TryParsePhysicalCellCode(location.Code, out var parts) &&
+                    parts[0] <= column && parts[1] <= face && parts[2] <= layer &&
+                    parts[3] <= section && parts[4] <= position).ToList();
+            if (locations.Count == 0 || locations.Select(location => location.Code).Distinct().Count() != locations.Count)
+                throw new UserFriendlyException("初始化范围没有 WCS 库位或存在重复的物理库位");
+
+            foreach (var location in locations)
+                await CreateAsync(location.Code, nameof(CellType.Cell), location.Code, warehouseId, location.Model);
         }
 
         public async Task DeleteAsync(int cellId)
@@ -104,8 +126,8 @@ namespace WarehouseManagement.Cells
             if (cellType == nameof(CellType.Cell) && Cell.TryNormalizePhysicalCellCode(cellCode, out var physicalCode) &&
                 entity.CellCode != physicalCode)
             {
-                var legacyCode = GetLegacyCodeForNewCell(physicalCode, cellType);
-                if (entity.CellType != CellType.Cell || _wcsApiManager.GetWcsCheckCellCode(entity.CellCode) != legacyCode)
+                if (entity.CellType != CellType.Cell ||
+                    _wcsApiManager.ResolveWcsStockCell(entity.CellCode).Code != physicalCode)
                     throw new UserFriendlyException("五段库位码必须映射到当前库位");
 
                 var existing = await FindStockCellByCodeAsync(physicalCode);
@@ -164,13 +186,16 @@ namespace WarehouseManagement.Cells
             return mappedCode == code ? null : await _cellRepository.FindByCodeAsync(mappedCode);
         }
 
-        /// <summary>验证新五段码是否具有供 WCS 盘点使用的原三段库位码。</summary>
+        /// <summary>已有旧码映射时沿用其历史坐标；新五段库位可直接建档。</summary>
         private string GetLegacyCodeForNewCell(string code, string cellType)
         {
-            if (cellType != nameof(CellType.Cell) || !Cell.TryNormalizePhysicalCellCode(code, out var physicalCode))
+            if (cellType != nameof(CellType.Cell))
                 return null;
+            if (!Cell.TryNormalizePhysicalCellCode(code, out var physicalCode))
+                throw new UserFriendlyException("新货架库位编码须为列-面-层-节-位");
 
-            return _wcsApiManager.GetWcsCheckCellCode(physicalCode);
+            var legacyCode = _wcsApiManager.ResolveWmsStockCellCode(physicalCode);
+            return legacyCode != physicalCode ? legacyCode : null;
         }
 
         public async Task<Cell> GetByIdAsync(int cellId, bool checkEnable = false)

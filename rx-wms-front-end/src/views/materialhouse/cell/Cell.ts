@@ -342,47 +342,21 @@ export const createFormSchema: FormSchema[] = reactive([
     },
   },
 ]);
-export const createCellBatFormSchema: FormSchema[] =[
-  {
-    field: 'cell_x',
-    component: 'Input',
-    label: t('排数'),
-    labelWidth: 85,
-    required: true,
-    colProps: {
-      span: 12,
-    },
-    componentProps: {
-      autocomplete: 'off',
-    },
-  },
-  {
-    field: 'cell_y',
-    component: 'Input',
-    label: t('列数'),
-    labelWidth: 85,
-    required: true,
-    colProps: {
-      span: 12,
-    },
-    componentProps: {
-      autocomplete: 'off',
-    },
-  },
-  {
-    field: 'cell_z',
-    component: 'Input',
-    label: t('层数'),
-    labelWidth: 85,
-    required: true,
-    colProps: {
-      span: 12,
-    },
-    componentProps: {
-      autocomplete: 'off',
-    },
-  }
-]
+/** 按列、面、层、节、位的上限导入 WCS 已登记库位。 */
+export const createCellBatFormSchema: FormSchema[] = [
+  { field: 'column', label: '列号上限', max: 255 },
+  { field: 'face', label: '面号上限（1 左，2 双面）', max: 2 },
+  { field: 'layer', label: '层号上限', max: 65535 },
+  { field: 'section', label: '节号上限', max: 65535 },
+  { field: 'position', label: '位号上限', max: 65535 },
+].map(({ field, label, max }) => ({
+  field,
+  label: t(label),
+  component: 'InputNumber' as const,
+  required: true,
+  colProps: { span: 12 },
+  componentProps: { min: 1, max, precision: 0 },
+}));
 export const editFormSchema: FormSchema[] = [
   {
     field: 'cellName',

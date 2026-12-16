@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Linq;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Volo.Abp;
 using Volo.Abp.DependencyInjection;
@@ -67,6 +68,47 @@ public class StockCellResolver : ISingletonDependency
 
     /// <summary>校验搬运库位码格式，物理面为 1 左或 2 右，库位是否存在由查询时校验。</summary>
     public static bool IsValidCode(string code) => TryParseCode(code, out _);
+
+    /// <summary>判断地址是否为列-面-层-节-位。</summary>
+    public static bool IsPhysicalCode(string code) => TryParseCode(code, out var parts) && parts.Length == 5;
+
+    /// <summary>读取货架实际登记的扫描区间，避免为不存在的位置预建盘点结果。</summary>
+    public async Task<List<string>> GetPhysicalCheckCellsAsync(string startCode, string endCode)
+    {
+        var start = await FindAsync(startCode);
+        var end = await FindAsync(endCode);
+        if (start == null || end == null ||
+            start.RowForPlc != end.RowForPlc || start.LayerForPlc != end.LayerForPlc ||
+            GetRackPosition(start, _rackLayout) != GetRackPosition(end, _rackLayout) ||
+            start.WarehouseId != end.WarehouseId)
+            throw new UserFriendlyException("盘点起止库位必须位于同一仓库、同一列面和同一层");
+
+        var first = (start.SectNoForPlc, start.ColNoInSectForPlc);
+        var last = (end.SectNoForPlc, end.ColNoInSectForPlc);
+        if (first.CompareTo(last) > 0)
+            (first, last) = (last, first);
+
+        var cells = await _cells.GetListAsync(cell => cell.WarehouseId == start.WarehouseId &&
+            cell.RowForPlc == start.RowForPlc && cell.LayerForPlc == start.LayerForPlc);
+        var rack = GetRackPosition(start, _rackLayout);
+        var addresses = cells.Where(cell => GetRackPosition(cell, _rackLayout) == rack)
+            .Select(cell => (cell.SectNoForPlc, cell.ColNoInSectForPlc))
+            .Where(position => position.CompareTo(first) >= 0 && position.CompareTo(last) <= 0)
+            .OrderBy(position => position)
+            .Select(position => FormattableString.Invariant(
+                $"{rack.Column}-{rack.Face}-{start.LayerForPlc}-{position.SectNoForPlc}-{position.ColNoInSectForPlc}"))
+            .ToList();
+        if (addresses.Count == 0 || addresses.Distinct(StringComparer.Ordinal).Count() != addresses.Count)
+            throw new UserFriendlyException("盘点区间没有库位或存在重复的物理地址");
+        return addresses;
+    }
+
+    /// <summary>从库位资料取得盘点反馈使用的五段地址，历史记录也按 PLC 坐标换算。</summary>
+    public string GetPhysicalCode(DispatchCell cell)
+    {
+        var (column, face) = GetRackPosition(cell, _rackLayout);
+        return FormattableString.Invariant($"{column}-{face}-{cell.LayerForPlc}-{cell.SectNoForPlc}-{cell.ColNoInSectForPlc}");
+    }
 
     /// <summary>解析三段 WMS 地址或五段 PLC 物理地址，各分量均为正整数。</summary>
     private static bool TryParseCode(string code, out ushort[] parts)

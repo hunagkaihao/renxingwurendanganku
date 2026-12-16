@@ -101,7 +101,7 @@ public class ChkBgJob : IHostedService, IDisposable
                 }
 
                 string actualPlateCode = snapshot.Barcode == 0 ? "empty" : snapshot.Barcode.ToString();
-                if (!_orderManager.UpdatePlateCodeOfChkOrderRsltAsync(message.OrderCode, cell.CellCode, actualPlateCode)
+                if (!_orderManager.UpdatePlateCodeOfChkOrderRsltAsync(message.OrderCode, cell, actualPlateCode)
                     .GetAwaiter().GetResult())
                 {
                     _logger.Error($"????{message.OrderCode}????{cell.CellCode}???{actualPlateCode}??");

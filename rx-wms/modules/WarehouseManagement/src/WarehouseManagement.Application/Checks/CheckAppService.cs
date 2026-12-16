@@ -57,40 +57,43 @@ namespace WarehouseManagement.Checks
 
         /// <summary>
         /// 将 WMS 选中的库位规划为 WCS 可执行的连续扫描段。
-        /// WCS/PLC 的单条盘点命令要求起点和终点位于同一排、同一层，
-        /// 因此先按排和层分组，再按列号拆分连续区间；相邻扫描段交替方向，
-        /// 形成蛇形路线，减少龙门每段结束后回到同一侧造成的无效移动。
+        /// 按物理列、面、层、节分组，再按位号拆分连续区间，避免跨过本次未选中的位置。
         /// </summary>
-        private static List<OrderDto> BuildCheckSegments(int checkId, IReadOnlyCollection<Cell> cells)
+        private List<OrderDto> BuildCheckSegments(int checkId, IReadOnlyCollection<Cell> cells)
         {
             List<OrderDto> segments = new();
             int sequence = 1;
             bool reverseDirection = false;
 
-            var groups = cells
-                .Where(x => x.CellType == CellType.Cell)
-            .GroupBy(x => new { Row = x.Cell_x, Layer = x.Cell_z })
-                .OrderBy(x => x.Key.Row)
-                .ThenBy(x => x.Key.Layer);
+            var positions = cells.Where(cell => cell.CellType == CellType.Cell).Select(cell =>
+            {
+                var code = _wcsApiManager.ResolveWcsStockCellForDispatch(cell.CellCode).Code;
+                Cell.TryParsePhysicalCellCode(code, out var parts);
+                return (Code: code, Column: parts[0], Face: parts[1], Layer: parts[2], Section: parts[3], Position: parts[4]);
+            }).ToList();
+            if (positions.Select(cell => cell.Code).Distinct(StringComparer.Ordinal).Count() != positions.Count)
+                throw new UserFriendlyException("盘点范围内存在重复物理库位，请核对库位资料");
+            var groups = positions.GroupBy(cell => (cell.Column, cell.Face, cell.Layer, cell.Section))
+                .OrderBy(group => group.Key);
 
             foreach (var group in groups)
             {
-            List<Cell> orderedCells = group.OrderBy(x => x.Cell_y).ToList();
-                List<Cell> continuousCells = new();
+                var orderedCells = group.OrderBy(cell => cell.Position);
+                var continuousCells = new List<(string Code, ushort Position)>();
 
                 void AddSegment()
                 {
                     if (continuousCells.Count == 0)
                         return;
 
-                    Cell start = reverseDirection ? continuousCells[^1] : continuousCells[0];
-                    Cell end = reverseDirection ? continuousCells[0] : continuousCells[^1];
+                    var start = reverseDirection ? continuousCells[^1] : continuousCells[0];
+                    var end = reverseDirection ? continuousCells[0] : continuousCells[^1];
 
                     segments.Add(new OrderDto
                     {
                         OrderCode = $"{checkId}-{sequence:D4}",
-                        StartCellCode = start.CellCode,
-                        EndCellCode = end.CellCode,
+                        StartCellCode = start.Code,
+                        EndCellCode = end.Code,
                         Sequence = sequence
                     });
 
@@ -99,12 +102,12 @@ namespace WarehouseManagement.Checks
                     continuousCells.Clear();
                 }
 
-                foreach (Cell cell in orderedCells)
+                foreach (var cell in orderedCells)
                 {
-            if (continuousCells.Count > 0 && cell.Cell_y != continuousCells[^1].Cell_y + 1)
+                    if (continuousCells.Count > 0 && cell.Position != continuousCells[^1].Position + 1)
                         AddSegment();
 
-                    continuousCells.Add(cell);
+                    continuousCells.Add((cell.Code, cell.Position));
                 }
 
                 AddSegment();
@@ -181,8 +184,8 @@ namespace WarehouseManagement.Checks
                 }
                 List<Cell> cells = mCheckMain.CheckType switch
                 {
-                    // 年度盘点加载全库；0-0-0 是现有区域编码约定中的全库标识。
-                    CheckType.AnnualCheck => await _cellManager.GetCellsByAreaCode("0-0-0"),
+                    // 五个维度均为 0 表示全库盘点。
+                    CheckType.AnnualCheck => await _cellManager.GetCellsByAreaCode("0-0-0-0-0"),
 
                     // 分区盘点只加载人工选择区域内的库位。
                     CheckType.AreaCodeAuto => await _cellManager.GetCellsByAreaCode(mCheckMain.AreaCode),
@@ -193,15 +196,16 @@ namespace WarehouseManagement.Checks
                 if (cells == null || cells.Count == 0)
                     throw new UserFriendlyException("盘点范围内没有可执行的库位");
 
+                List<OrderDto> segments = BuildCheckSegments(mCheckMain.Id, cells);
+                if (segments.Count == 0)
+                    throw new UserFriendlyException("盘点范围无法生成有效的连续扫描段");
+
                 // 在向 WCS 下发前逐库位创建 StockTask 和 CheckDetail。
                 // StockTask.ArchiveBoxRfid 与 CheckDetail.StockBarcode 保存此刻的账面绑定，
                 // 这就是本次盘点冻结快照；后续必须与 WCS 回传的现场条码精确比较。
                 foreach (Cell cell in cells)
                     await ManageCreateCheckByCell(cell.Id, mCheckMain.Id, cell.CellCode);
 
-                List<OrderDto> segments = BuildCheckSegments(mCheckMain.Id, cells);
-                if (segments.Count == 0)
-                    throw new UserFriendlyException("盘点范围无法生成有效的连续扫描段");
 
                 CheckOrderCreateDto checkOrderCreate = new()
                 {

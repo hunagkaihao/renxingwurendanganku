@@ -184,6 +184,16 @@ public class DispatchOrder : Entity<int>
         }
         else
         {
+            if (StockCellResolver.IsPhysicalCode(StartNode) && StockCellResolver.IsPhysicalCode(EndNode))
+            {
+                if (StartNode.Split('-').Take(3).Select(ushort.Parse)
+                    .SequenceEqual(EndNode.Split('-').Take(3).Select(ushort.Parse)))
+                    return true;
+
+                failedReason = "盘点起点和终点必须在同一列、面、层";
+                return false;
+            }
+
             string[] sects = StartNode.Split("-");
             if (sects.Count() != 3)
             {

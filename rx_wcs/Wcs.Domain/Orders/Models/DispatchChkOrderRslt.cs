@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel.DataAnnotations;
 using Volo.Abp;
 using Volo.Abp.Domain.Entities;
+using Wcs.Cells;
 
 namespace Wcs.Orders.Models;
 
@@ -17,21 +18,8 @@ public class DispatchChkOrderRslt : Entity<int>
         Check.NotNullOrEmpty(orderCode, nameof(orderCode));
         Check.NotNullOrEmpty(cellCode, nameof(cellCode));
         Check.NotNullOrEmpty(plateCode, nameof(plateCode));
-        string[] sects = cellCode.Split("-");
-        if (sects.Length != 3)
-            throw new Exception($"仓位{cellCode}格式不正确，应为xx-xx-xx");
-        if (!int.TryParse(sects[0], out int row))
-            throw new Exception($"仓位{cellCode}的排信息{sects[0]}不正确，无法转换为整数");
-        if (!int.TryParse(sects[1], out int col))
-            throw new Exception($"仓位{cellCode}的列信息{sects[1]}不正确，无法转换为整数");
-        if (!int.TryParse(sects[2], out int layer))
-            throw new Exception($"仓位{cellCode}的层信息{sects[2]}不正确，无法转换为整数");
-        if (row <= 0)
-            throw new Exception($"仓位{cellCode}的排信息{sects[0]}不正确，应大于0");
-        if (col <= 0)
-            throw new Exception($"仓位{cellCode}的列信息{sects[1]}不正确，应大于0");
-        if (layer <= 0)
-            throw new Exception($"仓位{cellCode}的层信息{sects[2]}不正确，应大于0");
+        if (!StockCellResolver.IsValidCode(cellCode))
+            throw new Exception($"盘点库位 {cellCode} 格式不正确，须为列-面-层-节-位或历史三段码");
         if (plateCode != "waiting" && plateCode != "empty" && plateCode != "error" && !int.TryParse(plateCode, out int iPlateCode))
             throw new Exception($"档案盒条码可取值为waiting、 empty、 error或整数，当前值为{plateCode}，不符合要求");
 

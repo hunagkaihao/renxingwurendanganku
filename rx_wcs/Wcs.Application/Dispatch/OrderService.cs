@@ -220,8 +220,10 @@ public class OrderService : WcsAppService, IOrderService
                 orderType = EnumDispatchOrderType.Move;
             }
 
-            DispatchOrder order =
-                new DispatchOrder(para.orderCode, orderType, para.startNode, para.endNode, para.priority, para.productType);
+            DispatchOrder order = new DispatchOrder(para.orderCode, orderType,
+                startCell == null ? para.startNode : _stockCells.GetPhysicalCode(startCell),
+                endCell == null ? para.endNode : _stockCells.GetPhysicalCode(endCell),
+                para.priority, para.productType);
 
             order.SetPlate(para.plateCode, cellSpecs);
 
@@ -341,7 +343,10 @@ public class OrderService : WcsAppService, IOrderService
                 orderType = EnumDispatchOrderType.Move;
             }
 
-            DispatchOrder order = new DispatchOrder(od.orderCode, orderType, od.startNode, od.endNode, od.priority, od.productType);
+            DispatchOrder order = new DispatchOrder(od.orderCode, orderType,
+                startCell == null ? od.startNode : _stockCells.GetPhysicalCode(startCell),
+                endCell == null ? od.endNode : _stockCells.GetPhysicalCode(endCell),
+                od.priority, od.productType);
             order.SetPlate(od.plateCode, cellSpecs);
             orders.Add(order);
         }
@@ -368,18 +373,18 @@ public class OrderService : WcsAppService, IOrderService
     {
         try
         {
-            DispatchCell cell = await _stockCells.FindAsync(para.startCellCode).ConfigureAwait(false);
-            if (cell == null)
+            DispatchCell start = await _stockCells.FindAsync(para.startCellCode).ConfigureAwait(false);
+            if (start == null)
                 return new AddChkOrderResultDto()
                     { success = false, message = $"盘点起始库位{para.startCellCode}不存在", queryCode = string.Empty };
 
-            cell = await _stockCells.FindAsync(para.endCellCode).ConfigureAwait(false);
-            if (cell == null)
+            DispatchCell end = await _stockCells.FindAsync(para.endCellCode).ConfigureAwait(false);
+            if (end == null)
                 return new AddChkOrderResultDto()
                     { success = false, message = $"盘点终止库位{para.endCellCode}不存在", queryCode = string.Empty };
 
             DispatchOrder chkOrder = new DispatchOrder(para.orderCode, EnumDispatchOrderType.CheckDown,
-                para.startCellCode, para.endCellCode, para.priority);
+                _stockCells.GetPhysicalCode(start), _stockCells.GetPhysicalCode(end), para.priority);
 
             string queryCode = string.IsNullOrWhiteSpace(para.queryCode) ? para.orderCode : para.queryCode;
             bool ret = await _orderManager.AddCheckDownOrderAsync(chkOrder, queryCode);
@@ -400,18 +405,18 @@ public class OrderService : WcsAppService, IOrderService
     {
         try
         {
-            DispatchCell cell = await _stockCells.FindAsync(para.startCellCode).ConfigureAwait(false);
-            if (cell == null)
+            DispatchCell start = await _stockCells.FindAsync(para.startCellCode).ConfigureAwait(false);
+            if (start == null)
                 return new AddChkOrderResultDto()
                     { success = false, message = $"盘点起始库位{para.startCellCode}不存在", queryCode = string.Empty };
 
-            cell = await _stockCells.FindAsync(para.endCellCode).ConfigureAwait(false);
-            if (cell == null)
+            DispatchCell end = await _stockCells.FindAsync(para.endCellCode).ConfigureAwait(false);
+            if (end == null)
                 return new AddChkOrderResultDto()
                     { success = false, message = $"盘点终止库位{para.endCellCode}不存在", queryCode = string.Empty };
 
             DispatchOrder chkOrder = new DispatchOrder(para.orderCode, EnumDispatchOrderType.CheckDown,
-                para.startCellCode, para.endCellCode, para.priority);
+                _stockCells.GetPhysicalCode(start), _stockCells.GetPhysicalCode(end), para.priority);
 
             string queryCode = string.IsNullOrWhiteSpace(para.queryCode) ? para.orderCode : para.queryCode;
             bool ret = await _orderManager.AddCheckDownOrderAsync(chkOrder, queryCode);

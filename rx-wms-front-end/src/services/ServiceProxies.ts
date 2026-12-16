@@ -17933,9 +17933,11 @@ export interface ICellDtoPagedResultDto {
 }
 
 export class CellInitDto implements ICellInitDto {
-    cell_z!: number;
-    cell_y!: number;
-    cell_x!: number;
+    column!: number;
+    face!: number;
+    layer!: number;
+    section!: number;
+    position!: number;
 
     constructor(data?: ICellInitDto) {
         if (data) {
@@ -17948,9 +17950,11 @@ export class CellInitDto implements ICellInitDto {
 
     init(_data?: any) {
         if (_data) {
-            this.cell_z = _data["cell_z"];
-            this.cell_y = _data["cell_y"];
-            this.cell_x = _data["cell_x"];
+            this.column = _data["column"];
+            this.face = _data["face"];
+            this.layer = _data["layer"];
+            this.section = _data["section"];
+            this.position = _data["position"];
         }
     }
 
@@ -17963,17 +17967,21 @@ export class CellInitDto implements ICellInitDto {
 
     toJSON(data?: any) {
         data = typeof data === 'object' ? data : {};
-        data["cell_z"] = this.cell_z;
-        data["cell_y"] = this.cell_y;
-        data["cell_x"] = this.cell_x;
+        data["column"] = this.column;
+        data["face"] = this.face;
+        data["layer"] = this.layer;
+        data["section"] = this.section;
+        data["position"] = this.position;
         return data;
     }
 }
 
 export interface ICellInitDto {
-    cell_z: number;
-    cell_y: number;
-    cell_x: number;
+    column: number;
+    face: number;
+    layer: number;
+    section: number;
+    position: number;
 }
 
 export class ChangePasswordInput implements IChangePasswordInput {

@@ -607,9 +607,9 @@ namespace WarehouseManagement.StockTasks
 
                     // WMS 继续保存库存库位码，只在下发报文中使用 WCS 物理码。
                     var startNode = startCell.CellType == CellType.Cell
-                        ? _wcsApiManager.ResolveWcsStockCell(startCell.CellCode) : (Code: startCell.CellCode, ProductType: (int?)null);
+                        ? _wcsApiManager.ResolveWcsStockCellForDispatch(startCell.CellCode) : (Code: startCell.CellCode, ProductType: (int?)null);
                     var endNode = endCell.CellType == CellType.Cell
-                        ? _wcsApiManager.ResolveWcsStockCell(endCell.CellCode) : (Code: endCell.CellCode, ProductType: (int?)null);
+                        ? _wcsApiManager.ResolveWcsStockCellForDispatch(endCell.CellCode) : (Code: endCell.CellCode, ProductType: (int?)null);
                     // 移库两端产品号无法共用时，由 WCS 按各自库位推导。
                     int? productType = (startCell.CellType, endCell.CellType) switch
                     {

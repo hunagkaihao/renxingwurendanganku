@@ -81,8 +81,8 @@ WCS:
   Server: http://127.0.0.1:5200
   Enable: 'true'
   WCSSimulation: 'false'
-  # WCS 原三段库位码到 WMS 五段 CellCode 的对应关系，供盘点和自动选位换算。
-  # 五段顺序为列-面-层-节-位。旧库位可按确认过的映射逐步更新。
+  # 键为 WMS 历史三段库位码，值为现场确认的 WCS 五段物理码（列-面-层-节-位）。
+  # 已登记为五段码的库位可直接下发。
   PhysicalStockCellCodes: {}
 
 # 一体机未手选留样类型时，由 WMS 调用此网关校验。非免登环境通过 SmartLabSample__BearerToken 配置令牌。

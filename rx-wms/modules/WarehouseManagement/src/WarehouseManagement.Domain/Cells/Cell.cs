@@ -73,11 +73,17 @@ namespace WarehouseManagement.Cells
 
             if (CellType == CellType.Cell || CellType == CellType.CTUCell || CellType == CellType.WallCell)
             {
-                if (CellType == CellType.Cell && TryNormalizePhysicalCellCode(cellCode, out var physicalCode))
+                if (CellType == CellType.Cell && TryParsePhysicalCellCode(cellCode, out var coordinates))
                 {
-                    // 保留原排、列、层坐标，供盘点和旧 WCS 库位码使用。
-                    CellCode = physicalCode;
-                    CellName = physicalCode;
+                    // 已迁移记录保留历史坐标；新记录同步填充兼容字段，完整地址以 CellCode 为准。
+                    if (Cell_x == 0 && Cell_y == 0 && Cell_z == 0)
+                    {
+                        Cell_x = coordinates[0];
+                        Cell_y = coordinates[3];
+                        Cell_z = coordinates[2];
+                    }
+                    CellCode = FormatPhysicalCellCode(coordinates);
+                    CellName = CellCode;
                     return;
                 }
 
@@ -183,12 +189,16 @@ namespace WarehouseManagement.Cells
             if (!TryParsePhysicalCellCode(code, out var coordinates))
                 return false;
 
-            normalized = FormattableString.Invariant($"{coordinates[0]}-{coordinates[1]}-{coordinates[2]}-{coordinates[3]}-{coordinates[4]}");
+            normalized = FormatPhysicalCellCode(coordinates);
             return true;
         }
 
+        /// <summary>将物理坐标按列-面-层-节-位拼接为标准地址。</summary>
+        private static string FormatPhysicalCellCode(ushort[] coordinates) =>
+            FormattableString.Invariant($"{coordinates[0]}-{coordinates[1]}-{coordinates[2]}-{coordinates[3]}-{coordinates[4]}");
+
         /// <summary>读取五段物理坐标；列在 1～255，面为 1 或 2，其余段为正的 UInt16。</summary>
-        internal static bool TryParsePhysicalCellCode(string code, out ushort[] coordinates)
+        public static bool TryParsePhysicalCellCode(string code, out ushort[] coordinates)
         {
             coordinates = null;
             if (string.IsNullOrEmpty(code) || code.Length > 50)
