@@ -222,16 +222,10 @@ export async function dispatchSampleIn(barcode: string, cancelToken?: CancelToke
     if (response.data !== true) throw new Error('留样下发未确认成功，请刷新任务后核对。');
 }
 
-/** 查询登记或由条码前缀匹配的留样类型，空结果由操作员选择。 */
-export async function readSampleDepositType(barcode: string, cancelToken?: CancelToken): Promise<'ML' | 'LL' | ''> {
-    const response = await Ajax.get('/api/StockTasks/sampleDeposit/type?materialBoxBarcode=' + encodeURIComponent(sampleBarcode(barcode)),
-        requestConfig(cancelToken));
-    return response.data === 'ML' || response.data === 'LL' ? response.data : '';
-}
-
-/** 预留留样点位并请求开门，等待 WMS 返回预约。 */
-export async function beginSampleDeposit(barcode: string, model: 'ML' | 'LL', startStationCode: string, endCellCode: string, cancelToken?: CancelToken): Promise<SampleTask> {
-    const query = new URLSearchParams({ materialBoxBarcode: sampleBarcode(barcode), cellModel: model });
+/** 预留留样点位并请求开门，留空类型时由 WMS 校验完整扫码值。 */
+export async function beginSampleDeposit(barcode: string, model: 'ML' | 'LL' | '', startStationCode: string, endCellCode: string, cancelToken?: CancelToken): Promise<SampleTask> {
+    const query = new URLSearchParams({ materialBoxBarcode: model ? sampleBarcode(barcode) : barcode });
+    if (model) query.set('cellModel', model);
     if (startStationCode) query.set('startStationCode', startStationCode);
     if (endCellCode.trim()) query.set('endCellCode', endCellCode.trim());
     const response = await Ajax.post('/api/StockTasks/sampleDeposit/begin?' + query.toString(), {}, requestConfig(cancelToken));

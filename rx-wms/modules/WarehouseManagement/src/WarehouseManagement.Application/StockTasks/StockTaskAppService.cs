@@ -559,13 +559,14 @@ namespace WarehouseManagement.StockTasks
         }
 
         /// <summary>无预约时按实物类型选位并建单，首次扫码只登记实物容器。</summary>
-        private async Task<StockTask> CreateScannedStockInAsync(string barcode, string requestedModel, MaterialBox box, string stationCode, string targetCode)
+        private async Task<StockTask> CreateScannedStockInAsync(string barcode, string requestedModel, MaterialBox box,
+            string stationCode, string targetCode, bool useConfirmedModel = false)
         {
             var selectedModel = requestedModel?.Trim().ToUpperInvariant();
             if (!string.IsNullOrEmpty(selectedModel) && !CellManager.UsesRackStorageOrder(selectedModel))
                 throw new UserFriendlyException("留样类型必须为膜料 ML 或粒料 LL");
 
-            var model = MatchSampleDepositType(barcode, box?.CellModel) ?? selectedModel;
+            var model = useConfirmedModel ? selectedModel : MatchSampleDepositType(barcode, box?.CellModel) ?? selectedModel;
             if (string.IsNullOrEmpty(model))
                 throw new UserFriendlyException("无法从条码识别留样类型，请选择膜料或粒料");
             if (!string.IsNullOrEmpty(selectedModel) && selectedModel != model)
@@ -605,6 +606,26 @@ namespace WarehouseManagement.StockTasks
             return CellManager.UsesRackStorageOrder(prefix) ? prefix : null;
         }
 
+        /// <summary>保留实物扫码条码，并用智慧实验室返回的编码关联 WMS 基础物料，保存有效期天数。</summary>
+        private async Task<MaterialBox> BindSmartLabSampleAsync(string barcode, MaterialBox box, SmartLabSampleClient.Sample sample)
+        {
+            var material = await _materialRepository.FindByMaterialCodeAsync(sample.MaterialCode.Trim());
+            if (material == null)
+                throw new UserFriendlyException($"智慧实验室返回的物料编码 {sample.MaterialCode} 未在 WMS 登记");
+
+            var boxExists = box != null;
+            box ??= new MaterialBox(material.MaterialName, barcode) { MaterialUnit = material.MaterialUnit };
+            var details = box.Details.Where(detail => !detail.IsDeleted).ToList();
+            if (details.Any(detail => detail.MaterialId != material.Id))
+                throw new UserFriendlyException("该实物条码已绑定其他基础物料，请核对智慧实验室和 WMS 的物料编码");
+            if (details.Count == 0)
+                box.AddDetail(box.Id, material.Id);
+
+            box.CellModel = sample.MaterialType;
+            box.RetentionPeriod = sample.ValidityDays.Value.ToString(CultureInfo.InvariantCulture);
+            return boxExists ? await _materialBoxRepository.UpdateAsync(box, true) : await _materialBoxRepository.InsertAsync(box, true);
+        }
+
         /// <summary>读取条码匹配的膜料或粒料类型。无法匹配时返回空字符串，供操作员选择。</summary>
         [Authorize]
         public async Task<string> GetSampleDepositType(string materialBoxBarcode)
@@ -616,7 +637,7 @@ namespace WarehouseManagement.StockTasks
             return CellManager.UsesRackStorageOrder(model) ? model : string.Empty;
         }
 
-        /// <summary>扫码后预约柜门和目标库位，确认空柜关闭后再请求 DB500 开锁。</summary>
+        /// <summary>扫码后预约柜门和目标库位，未指定类型时先由智慧实验室校验。</summary>
         [Authorize]
         public Task<StockTaskDto> BeginSampleDeposit(string materialBoxBarcode, string cellModel = null, string startStationCode = null, string endCellCode = null) =>
             PrepareSampleDepositDoorAsync(materialBoxBarcode, cellModel, startStationCode, endCellCode, null);
@@ -638,6 +659,13 @@ namespace WarehouseManagement.StockTasks
                 throw new UserFriendlyException("请输入完整物料条码");
             if (!_wcsApiManager.WCSEnable || _wcsApiManager.WCSSimulation)
                 throw new UserFriendlyException("留样放料需要连接提供实际柜门反馈的 WCS");
+
+            SmartLabSampleClient.Sample laboratorySample = null;
+            if (!reservedTaskId.HasValue && string.IsNullOrEmpty(model))
+            {
+                laboratorySample = await LazyServiceProvider.LazyGetRequiredService<SmartLabSampleClient>().ScanAsync(materialBoxBarcode);
+                model = laboratorySample.MaterialType;
+            }
 
             StockTask task = null;
             try
@@ -668,12 +696,10 @@ namespace WarehouseManagement.StockTasks
                     }
                     else
                     {
-                        var matchedModel = MatchSampleDepositType(barcode, box?.CellModel);
-                        if (!string.IsNullOrEmpty(model) && matchedModel != null && model != matchedModel)
-                            throw new UserFriendlyException("所选留样类型与实物条码对应的类型不一致");
-                        model = matchedModel ?? model;
                         if (!CellManager.UsesRackStorageOrder(model))
-                            throw new UserFriendlyException("留样类型无法匹配，请选择膜料或粒料");
+                            throw new UserFriendlyException("留样类型必须为膜料 ML 或粒料 LL");
+                        if (!string.IsNullOrWhiteSpace(box?.CellModel) && box.CellModel.Trim() != model)
+                            throw new UserFriendlyException("本次留样类型与该实物已登记的类型不一致");
 
                         var active = await _stockTaskRepository.GetListAsync(t => t.MaterialBoxBarcode == barcode &&
                             t.TaskTypeCode == TaskType.NPFullStockIn && t.TaskStatus != TaskStatus.Complete &&
@@ -681,15 +707,20 @@ namespace WarehouseManagement.StockTasks
                         if (active.Any(t => t.TaskStatus != TaskStatus.WaitingExecute))
                             throw new UserFriendlyException("该样品已有留样任务，请查看任务进度");
                         task = active.OrderByDescending(t => t.Id).FirstOrDefault();
+                        if (laboratorySample != null)
+                            box = await BindSmartLabSampleAsync(barcode, box, laboratorySample);
                         if (task == null)
-                            task = await CreateScannedStockInAsync(barcode, model, box, station, target);
+                            task = await CreateScannedStockInAsync(barcode, model, box, station, target, useConfirmedModel: true);
                         else
                         {
                             if (box?.CellModel?.Trim() != model || (!string.IsNullOrEmpty(station) && task.StartCellCode != station) ||
                                 (!string.IsNullOrEmpty(target) && (await _cellManager.FindStockCellByCodeAsync(target))?.Id != task.EndCellId))
                                 throw new UserFriendlyException("条码已有入库预约，请使用一致的留样类型、柜门和目标库位");
                             if (task.SampleDepositPhase != null)
+                            {
+                                await unit.CompleteAsync();
                                 return ObjectMapper.Map<StockTask, StockTaskDto>(task);
+                            }
                         }
                     }
 

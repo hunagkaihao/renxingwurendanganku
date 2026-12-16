@@ -84,6 +84,10 @@ WCS:
   # 五段顺序为列-面-层-节-位。旧库位可按确认过的映射逐步更新。
   PhysicalStockCellCodes: {}
 
+# 一体机未手选留样类型时，由 WMS 调用此网关校验。非免登环境通过 SmartLabSample__BearerToken 配置令牌。
+SmartLabSample:
+  ScanUrl: 'http://192.168.9.100:31080/integration/v1/api/resinSample/scan'
+
 # 一体机留样页面配置。
 Terminal:
   # 留样任务自动刷新间隔，单位秒，范围 1～86400；缺失或无效时使用 60 秒。

@@ -33,8 +33,8 @@
             </select>
           </label>
           <label v-if="direction === 'in'">留样类型
-            <select :value="resolvedInboundCellModel" :disabled="submitting || wmsOnly || !!matchedInboundCellModel" @change="setInboundCellModel">
-              <option value="">等待扫码匹配或选择类型</option>
+            <select v-model="inboundCellModel" :disabled="submitting || wmsOnly">
+              <option value="">智慧实验室校验</option>
               <option value="ML">膜料</option>
               <option value="LL">粒料</option>
             </select>
@@ -78,7 +78,7 @@
         </form>
         <TerminalKeyboard v-if="keyboardField && keyboardField !== 'inventoryFilter'"
           :disabled="submitting || wmsOnly" @click.native.stop @type-key="typeKey" />
-        <p class="workflow-hint">{{ direction === 'in' ? '扫码后自动匹配留样类型。无法匹配时请选择类型，再预约开门。放入样品并关好柜门后自动下发入库。' : '物料条码与库位至少填写一个；同时填写时必须对应同一实物。' }}</p>
+        <p class="workflow-hint">{{ direction === 'in' ? '留样类型可手选。留空时，提交后由智慧实验室校验条码并识别类型。放入样品并关好柜门后自动下发入库。' : '物料条码与库位至少填写一个；同时填写时必须对应同一实物。' }}</p>
         <p v-if="actionError" class="workflow-error" role="alert" data-testid="action-error">{{ actionError }}</p>
         <p v-if="notice" class="workflow-notice" role="status">{{ notice }}</p>
       </section>
@@ -212,7 +212,7 @@ import TerminalKeyboard from '../client/terminal-keyboard.vue';
 import { typeTerminalKey } from '../../lib/terminal-keyboard';
 import { SampleTask, SampleCell, sampleBarcode, sampleTaskMatches, sampleTaskEnded,
   sampleTaskStep, sampleTaskLabel, readSampleTasks, readSampleTaskHistory, readSampleLocations, readSampleInventory,
-  beginSampleDeposit, readSampleDepositType, advanceSampleDeposit, cancelSampleDeposit, openReservedSampleDoor, dispatchSampleOut, authorizeSampleDoor, sampleWorkflowError, readRetentionRefreshInterval, readSamplingRefreshInterval,
+  beginSampleDeposit, advanceSampleDeposit, cancelSampleDeposit, openReservedSampleDoor, dispatchSampleOut, authorizeSampleDoor, sampleWorkflowError, readRetentionRefreshInterval, readSamplingRefreshInterval,
   sampleWindowRows } from '../../lib/sample-workflow';
 
 /** 四个终端路由共用真实 WMS 流程，避免旧接口、柜门编号及进度逻辑分叉。 */
@@ -224,20 +224,8 @@ export default class SampleWorkflow extends AbpBase {
   wmsOnly = AppConsts.wmsOnly;
   /** 原样保存扫码输入，仅提交时去除前后空白。 */
   barcode = '';
-  /** 自动识别不到规格时由操作员选择。 */
+  /** 手选留样类型，空值表示由智慧实验室在提交时校验。 */
   inboundCellModel: 'ML' | 'LL' | '' = '';
-  /** 当前已查询的完整条码和服务端匹配结果。 */
-  private inboundTypeMatch = { barcode: '', model: '' as 'ML' | 'LL' | '' };
-  /** 等待扫码字符录完再向 WMS 匹配类型。 */
-  private inboundTypeTimer: any = null;
-  /** 拒绝迟到的类型匹配结果覆盖新录入的条码。 */
-  private inboundTypeRequest = 0;
-  /** 自动结果只适用于查询时的完整条码。 */
-  get matchedInboundCellModel() {
-    return this.inboundTypeMatch.barcode === sampleBarcode(this.barcode) ? this.inboundTypeMatch.model : '';
-  }
-  /** 优先显示匹配的类型，手动选择仅用于无法识别的条码。 */
-  get resolvedInboundCellModel() { return this.matchedInboundCellModel || this.inboundCellModel; }
   /** 可选出库库位编码，与条码同时填写时由服务端核对。 */
   cellCode = '';
   /** 点按的输入框，用于决定键盘显示位置及写入目标；空值表示已收起。 */
@@ -388,7 +376,7 @@ export default class SampleWorkflow extends AbpBase {
   }
   /** 将空闲库位按类型筛选，选项按数字展示，提交保留原库位码。 */
   get matchingRackLocations() {
-    const model = this.resolvedInboundCellModel;
+    const model = this.inboundCellModel;
     return this.rackCells.filter(cell => (!model || cell.cellModel === model) && /^(?:\d+-){4}\d+$/.test(cell.cellCode))
       .map(cell => ({ code: cell.cellCode, parts: cell.cellCode.split('-').map(part => String(Number(part))) }));
   }
@@ -724,26 +712,6 @@ export default class SampleWorkflow extends AbpBase {
   readBarcodeInput(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
     this.barcode = input.value;
-    if (this.direction !== 'in' || this.wmsOnly) return;
-    const barcode = sampleBarcode(this.barcode);
-    clearTimeout(this.inboundTypeTimer);
-    if (barcode) this.inboundTypeTimer = setTimeout(() => {
-      this.matchInboundType(barcode).catch(() => { /* 提交时重新查询并展示实际错误。 */ });
-    }, 300);
-  }
-  /** 保存操作员在自动匹配为空时选定的类型。 */
-  setInboundCellModel(event: Event) {
-    const model = (event.currentTarget as HTMLSelectElement).value;
-    this.inboundCellModel = model === 'ML' || model === 'LL' ? model : '';
-  }
-  /** 读取登记或前缀匹配，提交前可立即使用已确认的查询结果。 */
-  private async matchInboundType(barcode: string): Promise<'ML' | 'LL' | ''> {
-    if (this.inboundTypeMatch.barcode === barcode) return this.inboundTypeMatch.model;
-    const request = ++this.inboundTypeRequest;
-    const model = await readSampleDepositType(barcode, this.cancellation!.token);
-    if (this.alive && request === this.inboundTypeRequest && sampleBarcode(this.barcode) === barcode)
-      this.inboundTypeMatch = { barcode, model };
-    return model;
   }
   /** 扫码回车时读取输入框的最终值，再使用当前所选柜门提交留样。 */
   async submitScannedBarcode(event: KeyboardEvent) {
@@ -767,14 +735,10 @@ export default class SampleWorkflow extends AbpBase {
       if (duplicate) { this.selectedTaskId = duplicate.id; throw new Error('该样品已有未结束的任务，请查看进度。'); }
       if (this.direction === 'in') {
         if (!barcode) throw new Error('请扫描或输入完整物料条码。');
-        clearTimeout(this.inboundTypeTimer);
-        const model = await this.matchInboundType(barcode) || this.inboundCellModel;
-        if (!this.alive) return;
-        if (!model) throw new Error('无法匹配留样类型，请选择膜料或粒料。');
         if (this.inboundCellParts[0] && !this.inboundCellCode)
           throw new Error('请选择完整且符合留样类型的货架库位，或将列切换为自动分配。');
         reservationRequested = true;
-        const task = await beginSampleDeposit(barcode, model, this.stationCode, this.inboundCellCode, this.cancellation!.token);
+        const task = await beginSampleDeposit(this.barcode, this.inboundCellModel, this.stationCode, this.inboundCellCode, this.cancellation!.token);
         if (!this.alive) return;
         this.tasks = [task, ...this.tasks.filter(item => item.id !== task.id)];
         this.selectedTaskId = task.id;
@@ -794,7 +758,6 @@ export default class SampleWorkflow extends AbpBase {
       if (this.direction === 'in') {
         this.awaitingBarcode = barcode;
         this.barcode = '';
-        this.inboundTypeMatch = { barcode: '', model: '' };
         this.inboundCellModel = '';
         this.inboundCellParts = ['', '', '', '', ''];
       } else this.notice = this.operation + '任务已受理，正在读取实际进度。';
@@ -902,7 +865,7 @@ export default class SampleWorkflow extends AbpBase {
   }
   /** 取消迟到响应及定时器，避免离开页面后继续轮询或改变任务展示。 */
   beforeDestroy() {
-    this.alive = false; clearTimeout(this.pollTimer); clearTimeout(this.depositTimer); clearTimeout(this.inboundTypeTimer); this.inventorySequence++;
+    this.alive = false; clearTimeout(this.pollTimer); clearTimeout(this.depositTimer); this.inventorySequence++;
     if (this.cancellation) this.cancellation.cancel('已离开样品业务页面');
   }
 }
