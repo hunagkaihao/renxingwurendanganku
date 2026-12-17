@@ -133,8 +133,10 @@
         </form>
         <TerminalKeyboard v-if="keyboardField === 'inventoryFilter'" @click.native.stop @type-key="typeKey" />
         <p v-if="inventoryError" class="workflow-error" role="alert">{{ inventoryError }}</p>
-        <div class="workflow-table-scroll"><table><thead><tr><th>库位</th><th>实物条码</th><th>基础物料码</th><th>选择</th></tr></thead>
+        <div class="workflow-table-scroll"><table><thead><tr><th>库位</th><th>实物条码</th><th>物料编码</th><th>物料类型</th><th>有效期</th><th>入库时间</th><th>选择</th></tr></thead>
           <tbody><tr v-for="cell in inventory" :key="cell.id"><td>{{ cell.cellCode }}</td><td>{{ cell.materialBarcode }}</td><td>{{ cell.materialCode || '—' }}</td>
+            <td>{{ cell.materialType === 'ML' ? '膜料' : cell.materialType === 'LL' ? '粒料' : cell.materialType || '—' }}</td>
+            <td>{{ inventoryRetentionLabel(cell.retentionPeriod) }}</td><td>{{ cell.materialInDate || '—' }}</td>
             <td><button type="button" :data-inventory-id="cell.id" :disabled="!canChooseInventory(cell)" @click="chooseInventory(cell)">
               {{ findActiveSampleOut(cell.materialBarcode) ? '已有取样任务' : '选择取样' }}
             </button></td>
@@ -827,6 +829,14 @@ export default class SampleWorkflow extends AbpBase {
     return this.tasks.find(task => sampleTaskMatches(task, 'out') && !sampleTaskEnded(task) &&
       (code ? task.materialBarcode === code : task.startCellCode === location));
   }
+  /** 数字有效期按天显示，保留历史记录中已带单位的值。 */
+  inventoryRetentionLabel(retentionPeriod?: string): string {
+    const value = (retentionPeriod || '').trim();
+    if (!value) return '—';
+    if (!/^\d+$/.test(value)) return value;
+    return Number(value) > 0 ? value + ' 天' : '—';
+  }
+
   /** 任务清单可用且该样品没有未结束的取样任务时才可选择。 */
   canChooseInventory(cell: SampleCell): boolean {
     return !this.wmsOnly && this.tasksFresh && !this.submitting && !this.inventoryError &&

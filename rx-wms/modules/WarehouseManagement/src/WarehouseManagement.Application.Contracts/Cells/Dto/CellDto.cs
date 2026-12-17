@@ -20,6 +20,12 @@ namespace WarehouseManagement.Cells.Dto
         /// 其他库位接口未填充时为空。
         /// </summary>
         public string MaterialBarcode { get; set; }
+        /// <summary>在库样品的物料规格码，ML 为膜料，LL 为粒料。</summary>
+        public string MaterialType { get; set; }
+        /// <summary>在库样品登记的有效期，数值以天为单位。</summary>
+        public string RetentionPeriod { get; set; }
+        /// <summary>在库样品的入库时间，沿用 WMS 保存的本地时间字符串。</summary>
+        public string MaterialInDate { get; set; }
         public string DeviceCode { get; set; }
         public int Cell_x { get; set; }
         public int Cell_y { get; set; }

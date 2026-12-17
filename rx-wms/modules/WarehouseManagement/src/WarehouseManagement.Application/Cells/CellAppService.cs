@@ -148,20 +148,19 @@ namespace WarehouseManagement.Cells
             var barcodes = entities.Select(cell => cell.MaterialCode).Distinct().ToList();
             var materialBoxQueryable = await _materialBoxRepository.GetQueryableAsync();
             var materialQueryable = await _materialRepository.GetQueryableAsync();
-            var materialCodes = await AsyncExecuter.ToListAsync(materialBoxQueryable
+            var stockMaterials = await AsyncExecuter.ToListAsync(materialBoxQueryable
                 .Where(box => barcodes.Contains(box.MaterialBoxBarcode))
                 .OrderBy(box => box.Id)
                 .Select(box => new
                 {
-                    Barcode = box.MaterialBoxBarcode,
+                    Box = box,
                     Code = (from detail in box.Details
                             join material in materialQueryable on detail.MaterialId equals material.Id
                             where !detail.IsDeleted
                             orderby detail.Id
                             select material.MaterialCode).FirstOrDefault()
                 }));
-            var codeByBarcode = materialCodes.GroupBy(item => item.Barcode)
-                .ToDictionary(group => group.Key, group => group.First().Code);
+            var materialsByBarcode = stockMaterials.ToLookup(item => item.Box.MaterialBoxBarcode);
             // 仅兼容与基础编码完全一致的旧条码，不截取条码猜测物料编码。
             var legacyCodes = await AsyncExecuter.ToListAsync(materialQueryable
                 .Where(material => barcodes.Contains(material.MaterialCode))
@@ -170,9 +169,14 @@ namespace WarehouseManagement.Cells
             {
                 // 库位的 MaterialCode 实际保存实物条码，库存接口分别返回两种标识。
                 item.MaterialBarcode = item.MaterialCode;
-                item.MaterialCode = codeByBarcode.TryGetValue(item.MaterialBarcode, out var code) && code != null
-                    ? code
-                    : legacyCodes.Contains(item.MaterialBarcode) ? item.MaterialBarcode : null;
+                var matchingMaterials = materialsByBarcode[item.MaterialBarcode];
+                var material = matchingMaterials.FirstOrDefault(candidate => candidate.Box.CellId == item.Id)
+                    ?? matchingMaterials.FirstOrDefault();
+                item.MaterialCode = material?.Box.SmartLabMaterialCode ?? material?.Code
+                    ?? (legacyCodes.Contains(item.MaterialBarcode) ? item.MaterialBarcode : null);
+                item.MaterialType = material?.Box.CellModel?.Trim();
+                item.RetentionPeriod = material?.Box.RetentionPeriod;
+                item.MaterialInDate = material?.Box.MaterialInDate;
             }
             return result;
         }

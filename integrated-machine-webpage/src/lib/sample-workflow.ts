@@ -44,8 +44,14 @@ export interface SampleCell {
     cellModel: string;
     /** 库存查询中的完整实物条码，柜门清单通常为空。 */
     materialBarcode: string;
-    /** 库存查询中的基础物料编码，可为空。 */
+    /** 库存查询中的物料编码，可为空。 */
     materialCode: string;
+    /** 在库样品的物料规格码。 */
+    materialType?: string;
+    /** 在库样品登记的有效期，数值以天为单位。 */
+    retentionPeriod?: string;
+    /** 在库样品的入库时间，使用 WMS 返回的本地时间。 */
+    materialInDate?: string;
     /** Enable 才可用于业务分配。 */
     runStatus: string;
     /** 用于筛选空闲货架的库位状态。 */
