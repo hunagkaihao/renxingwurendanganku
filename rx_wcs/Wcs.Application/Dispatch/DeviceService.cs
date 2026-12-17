@@ -201,11 +201,14 @@ public class DeviceService : WcsAppService, IDeviceService
         return canRelease;
     }
 
-    public async Task<DoorStateDto> GetDoorStateAsync(string doorCode)
+    /// <inheritdoc />
+    public async Task<DoorStateDto> GetDoorStateAsync(string doorCode, int? nextReservationId = null)
     {
         try
         {
             doorCode = _doorCodes.RequireDoor(doorCode);
+            if (_plcHelper.IsSimulation && nextReservationId > 0 && _wmsService != null)
+                await ResetAbortedSimulatedDoorAsync(doorCode, nextReservationId.Value).ConfigureAwait(false);
             PlcTagValue value = await _plcHelper.ReadPlcTagAsync("Plc1", $"Status_{doorCode}");
             if (value?.Quality != EnumQuality.Good)
                 return new DoorStateDto() { success = false, message = $"读取变量 Plc1.Status_{doorCode} 失败", doorState = false };
@@ -223,6 +226,34 @@ public class DeviceService : WcsAppService, IDeviceService
         {
             _logger.Error(ex.Message);
             return new DoorStateDto() { success = false, message = ex.Message, doorState = false };
+        }
+    }
+
+    /// <summary>新预约检查前，只复位同一柜门上已确认取消或异常结束的旧模拟预约。</summary>
+    private async Task ResetAbortedSimulatedDoorAsync(string doorCode, int nextReservationId)
+    {
+        await ManualDoorGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!PendingDoorJobs.TryGetValue(doorCode, out var previous) || !previous.ReservationId.HasValue ||
+                previous.ReservationId.Value == nextReservationId)
+                return;
+
+            if (await _wmsService.IsSampleDoorReservationAbortedAsync(previous.ReservationId.Value, doorCode)
+                    .WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false) && _plcHelper.TryResetSimulatedDepositDoor(doorCode))
+            {
+                PendingDoorJobs.Remove(doorCode);
+                _logger.LogInformation("已复位结束预约的模拟柜门 | 柜门={DoorCode} | 原预约={ReservationId} | 新预约={NextReservationId} | 关门=true | 有料=false",
+                    doorCode, previous.ReservationId, nextReservationId);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "复位模拟柜门失败 | 柜门={DoorCode} | 新预约={NextReservationId}", doorCode, nextReservationId);
+        }
+        finally
+        {
+            ManualDoorGate.Release();
         }
     }
 }

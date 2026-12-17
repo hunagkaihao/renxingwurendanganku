@@ -36,9 +36,10 @@ public class DeviceController : WcsController, IDeviceService
     }
 
     [HttpGet("device/doorState")]
-    public async Task<DoorStateDto> GetDoorStateAsync(string doorCode)
+    /// <inheritdoc />
+    public async Task<DoorStateDto> GetDoorStateAsync(string doorCode, int? nextReservationId = null)
     {
-        return await _deviceService.GetDoorStateAsync(doorCode).ConfigureAwait(false);
+        return await _deviceService.GetDoorStateAsync(doorCode, nextReservationId).ConfigureAwait(false);
     }
 
     [HttpPost("device/openDoor")]

@@ -156,6 +156,21 @@ public sealed class LocalPlcSimulation : IDisposable
         }
     }
 
+    /// <summary>将已结束预约的模拟门恢复为关门且无料，等待中的开锁命令仍由定时器完成。</summary>
+    public bool TryResetDepositDoor(string doorCode)
+    {
+        lock (_gate)
+        {
+            var commandTag = DoorConfiguration.CommandTag(doorCode);
+            if (_disposed || !_doorStatusTags.TryGetValue(commandTag, out var statusTag) || _pending.ContainsKey(commandTag))
+                return false;
+
+            Set($"WindowHasArchive_{doorCode}", bool.FalseString);
+            Set(statusTag, bool.TrueString);
+            return true;
+        }
+    }
+
     private void Respond(PendingCommand command, byte status)
     {
         byte[] response = new byte[command.Tag == "Mover_Cmd" ? 8 : 12];

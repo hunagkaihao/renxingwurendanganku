@@ -41,10 +41,10 @@ namespace WarehouseManagement.WcsTasks
             public bool? HasArchive { get; set; }
         }
 
-        /// <summary>读取指定实体柜门的传感器。仅模拟 WMS 时不能确认实体放料。</summary>
-        public Task<DepositDoorState> ReadDepositDoorAsync(string doorCode) =>
+        /// <summary>读取柜门传感器。新预约号仅用于 WCS 在 PLC 模拟中复位旧预约的柜门。</summary>
+        public Task<DepositDoorState> ReadDepositDoorAsync(string doorCode, int? nextReservationId = null) =>
             _httpClientFactory.GetAsync<DepositDoorState>("TTWCS",
-                $"{WCSServer}/wcs/dispatch/device/doorState?doorCode={Uri.EscapeDataString(doorCode)}");
+                $"{WCSServer}/wcs/dispatch/device/doorState?doorCode={Uri.EscapeDataString(doorCode)}&nextReservationId={nextReservationId}");
 
         /// <summary>请求 WCS 向指定柜门下发 DB500 开锁指令。</summary>
         public Task<DepositDoorState> OpenDepositDoorAsync(string doorCode, int reservationId) =>

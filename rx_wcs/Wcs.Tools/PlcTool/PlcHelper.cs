@@ -88,6 +88,9 @@ namespace Wcs.PlcTool;
             }
         }
 
+        /// <summary>仅复位本地模拟柜门。未开启 PLC 模拟时返回 false。</summary>
+        public bool TryResetSimulatedDepositDoor(string doorCode) => _simulation?.TryResetDepositDoor(doorCode) == true;
+
         /// <summary>
         /// 判断Plc变量是否存在
         /// </summary>

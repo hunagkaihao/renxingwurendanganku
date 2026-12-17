@@ -743,7 +743,7 @@ namespace WarehouseManagement.StockTasks
                         (door.RunStatus != CellRunStatus.Enable && door.RunStatus != CellRunStatus.Selected))
                         throw new UserFriendlyException("预约柜门规格不符、已有库存或已停用");
 
-                    var signals = await ReadSampleDepositSignalsAsync(task);
+                    var signals = await ReadSampleDepositSignalsAsync(task, checkingNewReservation: true);
                     if (signals.DoorState != true || signals.HasArchive != false)
                         throw new UserFriendlyException("预约柜门须关到位且窗口无物料，才能开始本次留样");
 
@@ -877,10 +877,10 @@ namespace WarehouseManagement.StockTasks
                 (task.TaskStatus == TaskStatus.Cancel || task.TaskStatus == TaskStatus.ExceptionComplete);
         }
 
-        /// <summary>读取预约柜门的关门和有料信号，任一信号不可用时禁止推进。</summary>
-        private async Task<WcsApiManager.DepositDoorState> ReadSampleDepositSignalsAsync(StockTask task)
+        /// <summary>读取预约柜门的关门和有料信号，新预约检查允许 WCS 复位上一笔已结束的模拟预约。</summary>
+        private async Task<WcsApiManager.DepositDoorState> ReadSampleDepositSignalsAsync(StockTask task, bool checkingNewReservation = false)
         {
-            var signals = await _wcsApiManager.ReadDepositDoorAsync(task.StartCellCode);
+            var signals = await _wcsApiManager.ReadDepositDoorAsync(task.StartCellCode, checkingNewReservation ? task.Id : null);
             Log.Debug("留样柜门信号 | 预约={TaskId} 阶段={Phase} 柜门={Door} 反馈有效={Valid} 关门到位={Closed} 窗口有料={HasArchive} WCS响应={Response}",
                 task.Id, task.SampleDepositPhase, task.StartCellCode, signals?.Success, signals?.DoorState, signals?.HasArchive, signals?.Message);
             if (signals?.Success != true || !signals.DoorState.HasValue || !signals.HasArchive.HasValue)
