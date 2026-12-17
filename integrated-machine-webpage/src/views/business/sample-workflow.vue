@@ -95,9 +95,12 @@
         <p v-if="readError" class="workflow-error" role="alert">{{ readError }} 当前显示上次查询结果，设备操作暂不可用。</p>
         <p v-if="refreshConfigError" class="workflow-hint" role="status">{{ refreshConfigError }}</p>
         <div v-if="tasks.length" class="workflow-table-scroll">
-          <table><thead><tr><th>任务号</th><th>实物条码</th><th>状态</th><th>起点</th><th>终点</th><th>查看</th><th v-if="direction === 'in'">操作</th></tr></thead>
+          <table><thead><tr><th>任务号</th><th>实物条码</th><th v-if="direction === 'in'">物料条码</th><th v-if="direction === 'in'">物料类型</th><th>状态</th><th>起点</th><th>终点</th><th>查看</th><th v-if="direction === 'in'">操作</th></tr></thead>
             <tbody><tr v-for="task in taskRows" :key="task.id" :class="{ 'workflow-selected': task.id === selectedTaskId }">
-              <td>{{ task.id }}</td><td>{{ task.materialBarcode }}</td><td>{{ taskLabel(task) }}</td><td>{{ task.startCellCode || '待分配' }}</td><td>{{ task.endCellCode || '待分配' }}</td>
+              <td>{{ task.id }}</td><td>{{ task.materialBarcode }}</td>
+              <td v-if="direction === 'in'">{{ task.materialCode || '—' }}</td>
+              <td v-if="direction === 'in'">{{ task.materialType === 'ML' ? '膜料' : task.materialType === 'LL' ? '粒料' : '—' }}</td>
+              <td>{{ taskLabel(task) }}</td><td>{{ task.startCellCode || '待分配' }}</td><td>{{ task.endCellCode || '待分配' }}</td>
               <td><button type="button" :data-task-id="task.id" @click="selectTask(task)">查看进度</button></td>
               <td v-if="direction === 'in'" class="workflow-row-actions">
                 <button v-if="canManuallyCreateDeposit(task)" type="button"
@@ -461,7 +464,7 @@ export default class SampleWorkflow extends AbpBase {
     try {
       const updated = await openReservedSampleDoor(confirmation.id, confirmation.startCellCode, this.cancellation!.token);
       if (!this.alive) return;
-      this.tasks = this.tasks.map(task => task.id === updated.id ? updated : task);
+      this.tasks = this.tasks.map(task => task.id === updated.id ? this.withDepositMaterial(updated, task) : task);
       this.selectedTaskId = updated.id;
       this.reservedDoorConfirmation = null;
       this.notice = '柜门 ' + updated.startCellCode + ' 开门请求已发送，等待设备确认。';
@@ -595,7 +598,7 @@ export default class SampleWorkflow extends AbpBase {
       const updated = await cancelSampleDeposit(confirmation.id, this.cancellation!.token);
       if (!this.alive) return;
       if (updated.taskStatusString !== 'Cancel') throw new Error('WMS 未确认任务已取消，请刷新核对。');
-      this.tasks = this.tasks.map(task => task.id === updated.id ? updated : task);
+      this.tasks = this.tasks.map(task => task.id === updated.id ? this.withDepositMaterial(updated, task) : task);
       this.selectedTaskId = updated.id;
       this.actionError = '';
       this.notice = '留样任务 ' + updated.id + ' 已取消。';
@@ -656,7 +659,8 @@ export default class SampleWorkflow extends AbpBase {
     this.depositRequests.set(taskId, request);
     try {
       const updated = await request;
-      if (this.alive) this.tasks = this.tasks.map(item => item.id === updated.id && item.taskStatusString !== 'Cancel' ? updated : item);
+      if (this.alive) this.tasks = this.tasks.map(item => item.id === updated.id && item.taskStatusString !== 'Cancel'
+        ? this.withDepositMaterial(updated, item) : item);
       return updated;
     } finally {
       this.depositRequests.delete(taskId);
@@ -712,6 +716,14 @@ export default class SampleWorkflow extends AbpBase {
       this.refreshConfigError = '刷新间隔配置读取失败，暂按默认 60 秒刷新。';
     }
     if (this.alive) this.poll();
+  }
+  /** 单条操作响应缺少物料信息时，保留列表已查询到的值。 */
+  withDepositMaterial(updated: SampleTask, current: SampleTask): SampleTask {
+    return {
+      ...updated,
+      materialCode: updated.materialCode || current.materialCode,
+      materialType: updated.materialType || current.materialType
+    };
   }
   /** 手动刷新保留用户所选任务，不把查询失败当作身份失效。 */
   async refresh() { await Promise.all([this.loadTasks(true), this.loadStations()]); }

@@ -22,6 +22,22 @@ namespace WarehouseManagement.StockTasks.Aggregates
             set => this.SetProperty(nameof(SampleDepositPhase), value);
         }
 
+        /// <summary>智慧实验室在预约时返回的物料编码，保存在任务扩展属性，未返回时为空。</summary>
+        [NotMapped]
+        public string SampleMaterialCode
+        {
+            get => this.GetProperty<string>(nameof(SampleMaterialCode));
+            set => this.SetProperty(nameof(SampleMaterialCode), value);
+        }
+
+        /// <summary>创建留样预约时确认的规格码，ML 为膜料，LL 为粒料。</summary>
+        [NotMapped]
+        public string MaterialType
+        {
+            get => this.GetProperty<string>(nameof(MaterialType));
+            set => this.SetProperty(nameof(MaterialType), value);
+        }
+
         /// <summary>已经看到关门到位和窗口有料，允许创建正式入库单。</summary>
         public const string SampleDepositReady = "Ready";
 

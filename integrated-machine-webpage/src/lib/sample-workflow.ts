@@ -10,6 +10,10 @@ export interface SampleTask {
     id: number;
     /** 实物条码，不是基础物料编码。 */
     materialBarcode: string;
+    /** 留样任务的物料编码，历史任务可能缺失。 */
+    materialCode?: string;
+    /** 留样规格码，ML 为膜料，LL 为粒料。 */
+    materialType?: 'ML' | 'LL';
     /** 业务任务类型，例如 NPFullStockIn、NPSortStockOut。 */
     taskTypeCodeString: string;
     /** 服务端任务状态，不根据按钮点击推算。 */
@@ -108,6 +112,8 @@ export function sampleTask(value: any): SampleTask {
     return {
         id: value.id,
         materialBarcode: value.materialBarcode || '',
+        ...(typeof value.materialCode === 'string' && value.materialCode ? { materialCode: value.materialCode } : {}),
+        ...(value.materialType === 'ML' || value.materialType === 'LL' ? { materialType: value.materialType } : {}),
         taskTypeCodeString: value.taskTypeCodeString || typeNames[value.taskTypeCode] || 'Unknown',
         taskStatusString: value.taskStatusString || statusNames[value.taskStatus] || 'Unknown',
         startCellCode: value.startCellCode || '',

@@ -66,9 +66,11 @@ namespace WarehouseManagement.StockTasks.Dto
         /// </summary>
         public string MaterialBarcode { get; set; }
         /// <summary>
-        /// 实物关联的基础物料编码，同种物料可共用该编码。
+        /// 留样时记录的物料编码，或实物关联的基础物料编码，均缺失时为空。
         /// </summary>
         public string MaterialCode { get; set; }
+        /// <summary>留样规格码，ML 为膜料，LL 为粒料，未登记时为空。</summary>
+        public string MaterialType { get; set; }
         /// <summary>
         /// 计划ID
         /// </summary>

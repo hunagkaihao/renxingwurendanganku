@@ -149,12 +149,24 @@ namespace WarehouseManagement.StockTasks
                 .Select(stockTask => ObjectMapper.Map<StockTask, StockTaskDto>(stockTask))
                 .ToList();
 
-            // 分页后批量取得实物与基础物料的关联，不把条码截断当作物料编码。
-            var barcodes = stockTaskDtos.Select(task => task.MaterialBoxBarcode).Distinct().ToList();
+            await PopulateTaskMaterialAsync(stockTaskDtos, resolveLegacyBarcode: true);
+            return new PagedResultDto<StockTaskDto>(totalCount, stockTaskDtos);
+        }
+
+        /// <summary>批量补齐未保存物料信息的任务，分页查询另兼容只记录基础物料码的旧预约。</summary>
+        private async Task PopulateTaskMaterialAsync(List<StockTaskDto> tasks, bool resolveLegacyBarcode = false)
+        {
+            var barcodes = tasks.Where(task => string.IsNullOrEmpty(task.MaterialCode))
+                .Select(task => task.MaterialBoxBarcode).Where(barcode => !string.IsNullOrEmpty(barcode)).Distinct().ToList();
+            var typeBarcodes = tasks.Where(task => task.TaskTypeCode == TaskType.NPFullStockIn &&
+                    string.IsNullOrEmpty(task.MaterialType) && !string.IsNullOrEmpty(task.MaterialBoxBarcode))
+                .Select(task => task.MaterialBoxBarcode).Distinct().ToList();
+            if (barcodes.Count == 0 && typeBarcodes.Count == 0) return;
+
+            var boxQuery = await _materialBoxRepository.GetQueryableAsync();
             if (barcodes.Count > 0)
             {
                 var materialQuery = await _materialRepository.GetQueryableAsync();
-                var boxQuery = await _materialBoxRepository.GetQueryableAsync();
                 var materialCodes = await AsyncExecuter.ToListAsync(
                     from box in boxQuery
                     from detail in box.Details
@@ -164,16 +176,16 @@ namespace WarehouseManagement.StockTasks
                 var codeByBarcode = materialCodes.OrderByDescending(item => item.Id)
                     .GroupBy(item => item.MaterialBoxBarcode)
                     .ToDictionary(group => group.Key, group => group.First().MaterialCode);
-                var legacyMaterialCodes = await AsyncExecuter.ToListAsync(materialQuery
-                    .Where(material => barcodes.Contains(material.MaterialCode))
-                    .Select(material => material.MaterialCode));
-                foreach (var task in stockTaskDtos)
+                var legacyMaterialCodes = resolveLegacyBarcode
+                    ? await AsyncExecuter.ToListAsync(materialQuery.Where(material => barcodes.Contains(material.MaterialCode))
+                        .Select(material => material.MaterialCode))
+                    : new List<string>();
+                foreach (var task in tasks.Where(task => string.IsNullOrEmpty(task.MaterialCode)))
                 {
                     if (task.MaterialBoxBarcode != null &&
                         codeByBarcode.TryGetValue(task.MaterialBoxBarcode, out var code))
                     {
                         task.MaterialCode = code;
-                        task.MaterialBarcode = task.MaterialBoxBarcode;
                     }
                     else if (legacyMaterialCodes.Contains(task.MaterialBoxBarcode))
                     {
@@ -181,14 +193,22 @@ namespace WarehouseManagement.StockTasks
                         task.MaterialCode = task.MaterialBoxBarcode;
                         task.MaterialBarcode = null;
                     }
-                    else
-                    {
-                        task.MaterialBarcode = task.MaterialBoxBarcode;
-                    }
                 }
             }
-
-            return new PagedResultDto<StockTaskDto>(totalCount, stockTaskDtos);
+            if (typeBarcodes.Count > 0)
+            {
+                var boxes = await AsyncExecuter.ToListAsync(boxQuery
+                    .Where(box => typeBarcodes.Contains(box.MaterialBoxBarcode))
+                    .Select(box => new { box.Id, box.MaterialBoxBarcode, box.CellModel }));
+                var typeByBarcode = boxes.OrderByDescending(box => box.Id).GroupBy(box => box.MaterialBoxBarcode)
+                    .ToDictionary(group => group.Key, group => group.First().CellModel?.Trim());
+                foreach (var task in tasks.Where(task => task.TaskTypeCode == TaskType.NPFullStockIn && string.IsNullOrEmpty(task.MaterialType)))
+                {
+                    if (task.MaterialBoxBarcode != null && typeByBarcode.TryGetValue(task.MaterialBoxBarcode, out var model) &&
+                        CellManager.UsesRackStorageOrder(model))
+                        task.MaterialType = model;
+                }
+            }
         }
 
         public async Task<PagedResultDto<StockTaskDetailDto>> GetPagingDetailListAsync(PagingStockTaskDetailInput input)
@@ -737,6 +757,8 @@ namespace WarehouseManagement.StockTasks
                     await _cellManager.SetSelectedAsync(task.StartCellId);
                     await _cellManager.SetSelectedAsync(task.EndCellId.Value);
                     task.SampleDepositPhase = "AwaitingOpen";
+                    task.MaterialType ??= model;
+                    task.SampleMaterialCode ??= laboratorySample?.MaterialCode?.Trim();
                     await _stockTaskRepository.UpdateAsync(task, true);
                     await unit.CompleteAsync();
                 }
@@ -1263,14 +1285,8 @@ namespace WarehouseManagement.StockTasks
                 a.TaskTypeCode == TaskType.NPFullStockIn ||
                 a.TaskTypeCode == TaskType.NPSortStockOut ||
                 a.TaskTypeCode == TaskType.HPSortStockOut);
-            List<StockTaskDto> listResultDtos = new();
-            foreach (var item in manageMainlist)
-            {
-                var stockTaskDtos = ObjectMapper.Map<StockTask, StockTaskDto>(item);
-
-                listResultDtos.Add(stockTaskDtos);
-            }
-
+            var listResultDtos = manageMainlist.Select(item => ObjectMapper.Map<StockTask, StockTaskDto>(item)).ToList();
+            await PopulateTaskMaterialAsync(listResultDtos.Where(task => task.TaskTypeCode == TaskType.NPFullStockIn).ToList());
             return listResultDtos;
         }
 
