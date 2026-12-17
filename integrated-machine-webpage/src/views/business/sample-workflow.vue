@@ -133,8 +133,8 @@
         </form>
         <TerminalKeyboard v-if="keyboardField === 'inventoryFilter'" @click.native.stop @type-key="typeKey" />
         <p v-if="inventoryError" class="workflow-error" role="alert">{{ inventoryError }}</p>
-        <div class="workflow-table-scroll"><table><thead><tr><th>库位</th><th>实物条码</th><th>物料编码</th><th>物料类型</th><th>有效期</th><th>入库时间</th><th>选择</th></tr></thead>
-          <tbody><tr v-for="cell in inventory" :key="cell.id"><td>{{ cell.cellCode }}</td><td>{{ cell.materialBarcode }}</td><td>{{ cell.materialCode || '—' }}</td>
+        <div class="workflow-table-scroll"><table><thead><tr><th>库位</th><th>样品名称</th><th>实物条码</th><th>物料编码</th><th>物料类型</th><th>有效期</th><th>入库时间</th><th>选择</th></tr></thead>
+          <tbody><tr v-for="cell in inventory" :key="cell.id"><td>{{ cell.cellCode }}</td><td>{{ cell.sampleName || '—' }}</td><td>{{ cell.materialBarcode }}</td><td>{{ cell.materialCode || '—' }}</td>
             <td>{{ cell.materialType === 'ML' ? '膜料' : cell.materialType === 'LL' ? '粒料' : cell.materialType || '—' }}</td>
             <td>{{ inventoryRetentionLabel(cell.retentionPeriod) }}</td><td>{{ cell.materialInDate || '—' }}</td>
             <td><button type="button" :data-inventory-id="cell.id" :disabled="!canChooseInventory(cell)" @click="chooseInventory(cell)">

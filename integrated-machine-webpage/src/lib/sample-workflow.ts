@@ -44,6 +44,8 @@ export interface SampleCell {
     cellModel: string;
     /** 库存查询中的完整实物条码，柜门清单通常为空。 */
     materialBarcode: string;
+    /** 库存查询中实物登记的样品名称。 */
+    sampleName?: string;
     /** 库存查询中的物料编码，可为空。 */
     materialCode: string;
     /** 在库样品的物料规格码。 */

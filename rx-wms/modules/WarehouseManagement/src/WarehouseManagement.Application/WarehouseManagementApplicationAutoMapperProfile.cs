@@ -67,6 +67,7 @@ public class WarehouseManagementApplicationAutoMapperProfile : Profile
         CreateMap<Cell, CellDto>()
             // 库存查询在应用服务中从实物记录补充以下字段。
             .ForMember(dest => dest.MaterialBarcode, opt => opt.Ignore())
+            .ForMember(dest => dest.SampleName, opt => opt.Ignore())
             .ForMember(dest => dest.MaterialType, opt => opt.Ignore())
             .ForMember(dest => dest.RetentionPeriod, opt => opt.Ignore())
             .ForMember(dest => dest.MaterialInDate, opt => opt.Ignore());

@@ -20,6 +20,8 @@ namespace WarehouseManagement.Cells.Dto
         /// 其他库位接口未填充时为空。
         /// </summary>
         public string MaterialBarcode { get; set; }
+        /// <summary>在库实物登记的样品名称，未登记时为空。</summary>
+        public string SampleName { get; set; }
         /// <summary>在库样品的物料规格码，ML 为膜料，LL 为粒料。</summary>
         public string MaterialType { get; set; }
         /// <summary>在库样品登记的有效期，数值以天为单位。</summary>

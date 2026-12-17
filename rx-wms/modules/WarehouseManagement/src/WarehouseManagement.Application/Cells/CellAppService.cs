@@ -172,6 +172,7 @@ namespace WarehouseManagement.Cells
                 var matchingMaterials = materialsByBarcode[item.MaterialBarcode];
                 var material = matchingMaterials.FirstOrDefault(candidate => candidate.Box.CellId == item.Id)
                     ?? matchingMaterials.FirstOrDefault();
+                item.SampleName = material?.Box.MaterialBoxName;
                 item.MaterialCode = material?.Box.SmartLabMaterialCode ?? material?.Code
                     ?? (legacyCodes.Contains(item.MaterialBarcode) ? item.MaterialBarcode : null);
                 item.MaterialType = material?.Box.CellModel?.Trim();
