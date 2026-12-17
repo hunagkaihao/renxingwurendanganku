@@ -5,7 +5,6 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging;
 using Volo.Abp;
 
 namespace WarehouseManagement.StockTasks;
@@ -15,22 +14,24 @@ public sealed class SmartLabSampleClient
 {
     private readonly HttpClient _http;
     private readonly IConfiguration _configuration;
-    private readonly ILogger<SmartLabSampleClient> _logger;
 
-    public SmartLabSampleClient(HttpClient http, IConfiguration configuration, ILogger<SmartLabSampleClient> logger)
+    public SmartLabSampleClient(HttpClient http, IConfiguration configuration)
     {
         _http = http;
         _configuration = configuration;
-        _logger = logger;
     }
 
     /// <summary>每次提交只请求一次，智慧实验室对命中的扫码请求计数。</summary>
     public async Task<Sample> ScanAsync(string barcode)
     {
+        var jobLog = WarehouseJobLog.For<SmartLabSampleClient>();
         var section = _configuration.GetSection("SmartLabSample");
         if (!Uri.TryCreate(section["ScanUrl"], UriKind.Absolute, out var url) ||
             (url.Scheme != Uri.UriSchemeHttp && url.Scheme != Uri.UriSchemeHttps))
+        {
+            jobLog.Warning("智慧实验室留样校验未发起，校验地址缺失或无效 | 条码={Barcode}", barcode);
             throw new UserFriendlyException("请先配置智慧实验室留样校验地址");
+        }
 
         Response result;
         try
@@ -44,17 +45,31 @@ public sealed class SmartLabSampleClient
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or FormatException)
         {
-            _logger.LogWarning("智慧实验室留样校验请求失败，错误类型 {ErrorType}", ex.GetType().Name);
+            // 仅记录主机和端口，避免把请求凭据或查询参数写入日志。
+            var status = (ex as HttpRequestException)?.StatusCode;
+            jobLog.Warning("智慧实验室留样校验请求失败 | 条码={Barcode} 目标={SmartLabHost}:{SmartLabPort} 错误类型={ErrorType} HTTP状态={HttpStatus}",
+                barcode, url.Host, url.Port, ex.GetType().Name, (int?)status);
             throw new UserFriendlyException("智慧实验室留样校验失败，请稍后重试");
         }
 
         if (result?.Code != 200 || result.Data == null)
+        {
+            jobLog.Warning("智慧实验室留样校验响应无有效数据 | 条码={Barcode} 业务状态码={BusinessCode}", barcode, result?.Code);
             throw new UserFriendlyException(result?.Msg ?? "智慧实验室返回的留样校验结果无效");
+        }
         if (result.Data.Valid == false)
+        {
+            jobLog.Warning("智慧实验室留样校验未通过 | 条码={Barcode} 业务状态码={BusinessCode}", barcode, result.Code);
             throw new UserFriendlyException(result.Data.Message ?? "智慧实验室未找到匹配的留样条码");
+        }
         if (result.Data.Valid != true || result.Data.MaterialType is not ("ML" or "LL") ||
             string.IsNullOrWhiteSpace(result.Data.MaterialCode) || result.Data.ValidityDays is null or <= 0)
+        {
+            jobLog.Warning("智慧实验室留样校验返回的物料数据无效 | 条码={Barcode} 校验通过={Valid} 类型有效={ValidMaterialType} 有物料编码={HasMaterialCode} 有效期天数={ValidityDays}",
+                barcode, result.Data.Valid, result.Data.MaterialType is "ML" or "LL",
+                !string.IsNullOrWhiteSpace(result.Data.MaterialCode), result.Data.ValidityDays);
             throw new UserFriendlyException("智慧实验室返回的物料类型、物料编码或有效期无效");
+        }
 
         return result.Data;
     }
