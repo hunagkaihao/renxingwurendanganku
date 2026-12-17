@@ -606,21 +606,11 @@ namespace WarehouseManagement.StockTasks
             return CellManager.UsesRackStorageOrder(prefix) ? prefix : null;
         }
 
-        /// <summary>保留实物扫码条码，并用智慧实验室返回的编码关联 WMS 基础物料，保存有效期天数。</summary>
-        private async Task<MaterialBox> BindSmartLabSampleAsync(string barcode, MaterialBox box, SmartLabSampleClient.Sample sample)
+        /// <summary>按实物条码保存智慧实验室确认的留样类型和有效期天数。</summary>
+        private async Task<MaterialBox> SaveSmartLabSampleAsync(string barcode, MaterialBox box, SmartLabSampleClient.Sample sample)
         {
-            var material = await _materialRepository.FindByMaterialCodeAsync(sample.MaterialCode.Trim());
-            if (material == null)
-                throw new UserFriendlyException($"智慧实验室返回的物料编码 {sample.MaterialCode} 未在 WMS 登记");
-
             var boxExists = box != null;
-            box ??= new MaterialBox(material.MaterialName, barcode) { MaterialUnit = material.MaterialUnit };
-            var details = box.Details.Where(detail => !detail.IsDeleted).ToList();
-            if (details.Any(detail => detail.MaterialId != material.Id))
-                throw new UserFriendlyException("该实物条码已绑定其他基础物料，请核对智慧实验室和 WMS 的物料编码");
-            if (details.Count == 0)
-                box.AddDetail(box.Id, material.Id);
-
+            box ??= new MaterialBox(barcode, barcode);
             box.CellModel = sample.MaterialType;
             box.RetentionPeriod = sample.ValidityDays.Value.ToString(CultureInfo.InvariantCulture);
             return boxExists ? await _materialBoxRepository.UpdateAsync(box, true) : await _materialBoxRepository.InsertAsync(box, true);
@@ -708,7 +698,7 @@ namespace WarehouseManagement.StockTasks
                             throw new UserFriendlyException("该样品已有留样任务，请查看任务进度");
                         task = active.OrderByDescending(t => t.Id).FirstOrDefault();
                         if (laboratorySample != null)
-                            box = await BindSmartLabSampleAsync(barcode, box, laboratorySample);
+                            box = await SaveSmartLabSampleAsync(barcode, box, laboratorySample);
                         if (task == null)
                             task = await CreateScannedStockInAsync(barcode, model, box, station, target, useConfirmedModel: true);
                         else

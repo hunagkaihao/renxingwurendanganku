@@ -9,7 +9,7 @@ using Volo.Abp;
 
 namespace WarehouseManagement.StockTasks;
 
-/// <summary>按完整留样二维码向智慧实验室核对物料规格、基础物料编码和有效期。</summary>
+/// <summary>按完整留样二维码向智慧实验室核对留样类型和有效期。</summary>
 public sealed class SmartLabSampleClient
 {
     private readonly HttpClient _http;
@@ -69,13 +69,11 @@ public sealed class SmartLabSampleClient
             "L" or "LL" => "LL",
             _ => null
         };
-        if (result.Data.Valid != true || materialType == null ||
-            string.IsNullOrWhiteSpace(result.Data.MaterialCode) || result.Data.ValidityDays is null or <= 0)
+        if (result.Data.Valid != true || materialType == null || result.Data.ValidityDays is null or <= 0)
         {
-            jobLog.Warning("智慧实验室留样校验返回的物料数据无效 | 条码={Barcode} 校验通过={Valid} 类型有效={ValidMaterialType} 有物料编码={HasMaterialCode} 有效期天数={ValidityDays}",
-                barcode, result.Data.Valid, materialType != null,
-                !string.IsNullOrWhiteSpace(result.Data.MaterialCode), result.Data.ValidityDays);
-            throw new UserFriendlyException("智慧实验室返回的物料类型、物料编码或有效期无效");
+            jobLog.Warning("智慧实验室留样校验返回的物料数据无效 | 条码={Barcode} 校验通过={Valid} 类型有效={ValidMaterialType} 有效期天数={ValidityDays}",
+                barcode, result.Data.Valid, materialType != null, result.Data.ValidityDays);
+            throw new UserFriendlyException("智慧实验室返回的物料类型或有效期无效");
         }
 
         return result.Data with { MaterialType = materialType };
@@ -85,5 +83,5 @@ public sealed class SmartLabSampleClient
     private sealed record Response(int Code, string Msg, Sample Data);
 
     /// <summary>预约使用的校验结果，有效期单位为天。</summary>
-    public sealed record Sample(bool? Valid, string Message, string MaterialType, string MaterialCode, int? ValidityDays);
+    public sealed record Sample(bool? Valid, string Message, string MaterialType, int? ValidityDays);
 }
