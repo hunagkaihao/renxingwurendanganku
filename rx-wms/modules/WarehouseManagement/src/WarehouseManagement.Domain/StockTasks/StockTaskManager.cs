@@ -438,7 +438,10 @@ namespace WarehouseManagement.StockTasks
             StockTask entity = null;
             try
             {
-                entity = new StockTask(manageTypeCode, materialBox.MaterialBoxBarcode);
+                entity = new StockTask(manageTypeCode, materialBox.MaterialBoxBarcode)
+                {
+                    SampleMaterialCode = materialBox.SmartLabMaterialCode
+                };
                 if (boundCell != null)
                 {
                     entity.StartCellId = boundCell.Id;
@@ -816,7 +819,10 @@ namespace WarehouseManagement.StockTasks
             StockTask entity = null;
             try
             {
-                entity = new StockTask(taskTypeCode, materialBox.MaterialBoxBarcode, startCell.CellCode, startCell.Id);
+                entity = new StockTask(taskTypeCode, materialBox.MaterialBoxBarcode, startCell.CellCode, startCell.Id)
+                {
+                    SampleMaterialCode = materialBox.SmartLabMaterialCode
+                };
                 
                 entity = await _stockTaskRepository.InsertAsync(entity, true);
                 JobLog.Information("已创建出库任务 | 任务={TaskId} 条码={Barcode} 起始库位={StartCell}",

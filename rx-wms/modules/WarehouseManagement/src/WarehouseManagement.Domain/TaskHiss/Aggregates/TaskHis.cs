@@ -1,8 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using Volo.Abp.Data;
 using Volo.Abp.Domain.Entities.Auditing;
 using Volo.Abp.MultiTenancy;
 using WarehouseManagement.StockTasks;
@@ -30,6 +32,7 @@ namespace WarehouseManagement.TaskHiss.Aggregates
             StartCellPosition = stockTask.StartCellCode;
             EndCellPosition = stockTask.EndCellCode;
             MaterialBarcode = stockTask.MaterialBoxBarcode;
+            SampleMaterialCode = stockTask.SampleMaterialCode;
             Details = new List<TaskHisDetail>();
             foreach (StockTaskDetail detail in stockTaskDetails)
             {
@@ -65,6 +68,13 @@ namespace WarehouseManagement.TaskHiss.Aggregates
         /// 料箱条码
         /// </summary>
         public string MaterialBarcode { get; set; }
+        /// <summary>归档时保存的智慧实验室物料编码。未记录时为空。</summary>
+        [NotMapped]
+        public string SampleMaterialCode
+        {
+            get => this.GetProperty<string>(nameof(SampleMaterialCode));
+            private set => this.SetProperty(nameof(SampleMaterialCode), string.IsNullOrWhiteSpace(value) ? null : value);
+        }
         //开始库位
         public string StartCellPosition { get; set; }
         //结束库位

@@ -22,7 +22,7 @@ namespace WarehouseManagement.StockTasks.Aggregates
             set => this.SetProperty(nameof(SampleDepositPhase), value);
         }
 
-        /// <summary>智慧实验室在预约时返回的物料编码，保存在任务扩展属性，未返回时为空。</summary>
+        /// <summary>出入库任务创建时保存的智慧实验室物料编码，未记录时为空。</summary>
         [NotMapped]
         public string SampleMaterialCode
         {

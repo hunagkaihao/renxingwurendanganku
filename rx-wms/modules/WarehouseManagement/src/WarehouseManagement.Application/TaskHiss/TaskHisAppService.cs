@@ -8,6 +8,7 @@ using System.Text;
 using System.Threading.Tasks;
 using Volo.Abp;
 using Volo.Abp.Application.Dtos;
+using Volo.Abp.Data;
 using Volo.Abp.Domain.Repositories;
 using WarehouseManagement.TaskHiss.Aggregates;
 using Lion.AbpPro.Extension.System;
@@ -17,6 +18,7 @@ using WarehouseManagement.Cells;
 using WarehouseManagement.StockTasks;
 using WarehouseManagement.Material;
 using WarehouseManagement.MaterialBoxs;
+using WarehouseManagement.MaterialBoxs.Aggregates;
 using TaskStatus = WarehouseManagement.StockTasks.TaskStatus;
 
 namespace WarehouseManagement.TaskHiss
@@ -39,10 +41,11 @@ namespace WarehouseManagement.TaskHiss
         private readonly ICellRepository _cellRepository;
         private readonly IMaterialRepository _archiveRepository;
         private readonly IMaterialBoxRepository _materialBoxRepository;
+        private readonly IDataFilter _dataFilter;
         public TaskHisAppService(ITaskHisRepository taskHisRepository, TaskHisManager taskHisManagement,
             ITaskHisDetailRepository taskHisDetailRepository, IGoodsRepository goodsRepository,
             IStockTaskRepository stockTaskRepository, ICellRepository cellRepository, IMaterialRepository archiveRepository,
-            IMaterialBoxRepository materialBoxRepository)
+            IMaterialBoxRepository materialBoxRepository, IDataFilter dataFilter)
         {
             _taskHisRepository = taskHisRepository;
             _taskHisManagement = taskHisManagement;
@@ -52,6 +55,7 @@ namespace WarehouseManagement.TaskHiss
             _cellRepository = cellRepository;
             _archiveRepository = archiveRepository;
             _materialBoxRepository = materialBoxRepository;
+            _dataFilter = dataFilter;
         }
         //[Authorize(WarehouseManagementPermissions.TaskHisManagement.Create)]
         //public async Task<TaskHisDto> CreateAsync(CreateTaskHisDto input)
@@ -103,11 +107,33 @@ namespace WarehouseManagement.TaskHiss
                         .Select(material => material.MaterialCode).FirstOrDefault()
             }));
 
-            // 返回对象数据
+            // 旧历史记录优先按原任务编号找回当时的编码，再读取实物上已保存的编码。
+            var historicalTasks = queryResult.Where(x => string.IsNullOrWhiteSpace(x.taskHis.SampleMaterialCode))
+                .Select(x => x.taskHis).ToList();
+            var taskIds = historicalTasks.Select(task => task.StockTaskId).Where(id => id > 0).Distinct().ToList();
+            var codeByTaskId = new Dictionary<int, string>();
+            if (taskIds.Count > 0)
+            {
+                using var includeArchived = _dataFilter.Disable<ISoftDelete>();
+                var stockTasks = await _stockTaskRepository.GetListAsync(task => taskIds.Contains(task.Id));
+                codeByTaskId = stockTasks.Where(task => !string.IsNullOrWhiteSpace(task.SampleMaterialCode))
+                    .ToDictionary(task => task.Id, task => task.SampleMaterialCode);
+            }
+
+            var barcodes = historicalTasks.Where(task => !codeByTaskId.ContainsKey(task.StockTaskId))
+                .Select(task => task.MaterialBarcode).Where(barcode => !string.IsNullOrEmpty(barcode)).Distinct().ToList();
+            var boxes = barcodes.Count == 0 ? new List<MaterialBox>()
+                : await AsyncExecuter.ToListAsync(materialBoxQueryable.Where(box => barcodes.Contains(box.MaterialBoxBarcode)));
+            var codeByBarcode = boxes.Where(box => !string.IsNullOrWhiteSpace(box.SmartLabMaterialCode))
+                .OrderByDescending(box => box.Id).ToLookup(box => box.MaterialBoxBarcode, box => box.SmartLabMaterialCode);
+
             var taskHisDtos = queryResult.Select(x =>
             {
                 var taskHisDtos = ObjectMapper.Map<TaskHis, TaskHisDto>(x.taskHis);
-                taskHisDtos.MaterialCode = x.materialCode;
+                taskHisDtos.MaterialCode = x.taskHis.SampleMaterialCode
+                    ?? (codeByTaskId.TryGetValue(x.taskHis.StockTaskId, out var code) ? code : null)
+                    ?? codeByBarcode[x.taskHis.MaterialBarcode].FirstOrDefault()
+                    ?? x.materialCode;
                 return taskHisDtos;
             }).ToList();
 
