@@ -156,8 +156,8 @@ public sealed class LocalPlcSimulation : IDisposable
         }
     }
 
-    /// <summary>将已结束预约的模拟门恢复为关门且无料，等待中的开锁命令仍由定时器完成。</summary>
-    public bool TryResetDepositDoor(string doorCode)
+    /// <summary>关闭模拟柜门。复位旧预约时可同时清除窗口有料信号。</summary>
+    public bool TryCloseDepositDoor(string doorCode, bool clearWindow)
     {
         lock (_gate)
         {
@@ -165,7 +165,7 @@ public sealed class LocalPlcSimulation : IDisposable
             if (_disposed || !_doorStatusTags.TryGetValue(commandTag, out var statusTag) || _pending.ContainsKey(commandTag))
                 return false;
 
-            Set($"WindowHasArchive_{doorCode}", bool.FalseString);
+            if (clearWindow) Set($"WindowHasArchive_{doorCode}", bool.FalseString);
             Set(statusTag, bool.TrueString);
             return true;
         }

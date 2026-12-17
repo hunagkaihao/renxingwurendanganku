@@ -147,7 +147,8 @@ namespace WarehouseManagement.StockTasks
         /// <summary>读取柜门信号并推进留样预约。</summary>
         [Authorize]
         [HttpPost("sampleDeposit/advance")]
-        public Task<StockTaskDto> AdvanceSampleDeposit(int taskId) => _stockTaskAppService.AdvanceSampleDeposit(taskId);
+        public Task<StockTaskDto> AdvanceSampleDeposit(int taskId, bool manualConfirmation = false) =>
+            _stockTaskAppService.AdvanceSampleDeposit(taskId, manualConfirmation);
 
         /// <summary>取消尚未下发的留样预约。</summary>
         [Authorize]

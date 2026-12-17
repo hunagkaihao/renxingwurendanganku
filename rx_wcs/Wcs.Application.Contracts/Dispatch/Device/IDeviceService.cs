@@ -13,4 +13,7 @@ public interface IDeviceService : IApplicationService
 
     /// <summary>读取柜门信号。预约前检查可传入新预约号，用于复位已结束预约的模拟柜门。</summary>
     public Task<DoorStateDto> GetDoorStateAsync(string doorCode, int? nextReservationId = null);
+
+    /// <summary>手动确认留样时，关闭该预约的模拟门并读取柜门信号。</summary>
+    public Task<DoorStateDto> ConfirmDepositDoorAsync(string doorCode, int reservationId);
 }

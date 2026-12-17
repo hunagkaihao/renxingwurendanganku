@@ -636,7 +636,7 @@ export default class SampleWorkflow extends AbpBase {
     this.manualDepositPending = true;
     this.manualDepositMessage = '';
     try {
-      const task = await this.requestDepositAdvance(current.id);
+      const task = await this.requestDepositAdvance(current.id, true);
       if (!this.alive) return;
       if (task.taskStatusString === 'WaitingExecute') {
         this.manualDepositMessage = task.sampleDepositDoorClosed === false ? '柜门未关到位，请关好柜门。' :
@@ -651,11 +651,14 @@ export default class SampleWorkflow extends AbpBase {
       if (this.alive) this.manualDepositPending = false;
     }
   }
-  /** 复用同一预约的在途请求，并以最新服务端结果更新任务行。 */
-  private async requestDepositAdvance(taskId: number): Promise<SampleTask> {
+  /** 同一预约串行检查。手动确认等待在途检查后再发送明确的确认请求。 */
+  private async requestDepositAdvance(taskId: number, manualConfirmation = false): Promise<SampleTask> {
     const running = this.depositRequests.get(taskId);
-    if (running) return running;
-    const request = advanceSampleDeposit(taskId, this.cancellation!.token);
+    if (running) {
+      const checked = await running;
+      if (!manualConfirmation || !this.alive || !this.canManuallyCreateDeposit(checked)) return checked;
+    }
+    const request = advanceSampleDeposit(taskId, this.cancellation!.token, manualConfirmation);
     this.depositRequests.set(taskId, request);
     try {
       const updated = await request;

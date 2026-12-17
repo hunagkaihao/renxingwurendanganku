@@ -238,9 +238,10 @@ export async function beginSampleDeposit(barcode: string, model: 'ML' | 'LL' | '
     return sampleTask(response.data);
 }
 
-/** 由服务端按柜门传感器检查预约并自动推进入库。 */
-export async function advanceSampleDeposit(taskId: number, cancelToken?: CancelToken): Promise<SampleTask> {
-    const response = await Ajax.post('/api/StockTasks/sampleDeposit/advance?taskId=' + taskId, {}, requestConfig(cancelToken));
+/** 检查柜门信号并推进入库。手动确认在 PLC 模拟下先关闭预约柜门。 */
+export async function advanceSampleDeposit(taskId: number, cancelToken?: CancelToken, manualConfirmation = false): Promise<SampleTask> {
+    const url = '/api/StockTasks/sampleDeposit/advance?taskId=' + taskId + (manualConfirmation ? '&manualConfirmation=true' : '');
+    const response = await Ajax.post(url, {}, requestConfig(cancelToken));
     return sampleTask(response.data);
 }
 

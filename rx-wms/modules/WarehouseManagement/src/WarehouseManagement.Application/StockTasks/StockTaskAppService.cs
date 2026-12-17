@@ -782,7 +782,7 @@ namespace WarehouseManagement.StockTasks
 
         /// <summary>记录开门到关门的信号变化，关门且有料后仅下发一次正式入库单。</summary>
         [Authorize]
-        public async Task<StockTaskDto> AdvanceSampleDeposit(int taskId)
+        public async Task<StockTaskDto> AdvanceSampleDeposit(int taskId, bool manualConfirmation = false)
         {
             StockTask task = null;
             StockOrderCreateDto order = null;
@@ -798,7 +798,8 @@ namespace WarehouseManagement.StockTasks
                     if (task.TaskStatus != TaskStatus.WaitingExecute)
                         return ObjectMapper.Map<StockTask, StockTaskDto>(task);
 
-                    signals = await ReadSampleDepositSignalsAsync(task);
+                    signals = await ReadSampleDepositSignalsAsync(task,
+                        manualConfirmation: manualConfirmation && task.SampleDepositPhase == "AwaitingClose");
                     if (task.SampleDepositPhase == "AwaitingClose" && signals.DoorState == true && signals.HasArchive == true)
                     {
                         task.SampleDepositPhase = StockTask.SampleDepositReady;
@@ -877,10 +878,13 @@ namespace WarehouseManagement.StockTasks
                 (task.TaskStatus == TaskStatus.Cancel || task.TaskStatus == TaskStatus.ExceptionComplete);
         }
 
-        /// <summary>读取预约柜门的关门和有料信号，新预约检查允许 WCS 复位上一笔已结束的模拟预约。</summary>
-        private async Task<WcsApiManager.DepositDoorState> ReadSampleDepositSignalsAsync(StockTask task, bool checkingNewReservation = false)
+        /// <summary>读取柜门信号。新预约可复位旧模拟门，手动确认可关闭当前预约的模拟门。</summary>
+        private async Task<WcsApiManager.DepositDoorState> ReadSampleDepositSignalsAsync(StockTask task,
+            bool checkingNewReservation = false, bool manualConfirmation = false)
         {
-            var signals = await _wcsApiManager.ReadDepositDoorAsync(task.StartCellCode, checkingNewReservation ? task.Id : null);
+            var signals = manualConfirmation
+                ? await _wcsApiManager.ConfirmDepositDoorAsync(task.StartCellCode, task.Id)
+                : await _wcsApiManager.ReadDepositDoorAsync(task.StartCellCode, checkingNewReservation ? task.Id : null);
             Log.Debug("留样柜门信号 | 预约={TaskId} 阶段={Phase} 柜门={Door} 反馈有效={Valid} 关门到位={Closed} 窗口有料={HasArchive} WCS响应={Response}",
                 task.Id, task.SampleDepositPhase, task.StartCellCode, signals?.Success, signals?.DoorState, signals?.HasArchive, signals?.Message);
             if (signals?.Success != true || !signals.DoorState.HasValue || !signals.HasArchive.HasValue)

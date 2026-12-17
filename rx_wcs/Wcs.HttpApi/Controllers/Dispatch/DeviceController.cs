@@ -48,6 +48,11 @@ public class DeviceController : WcsController, IDeviceService
         return _deviceService.OpenDoorAsync(doorCode, reservationId);
     }
 
+    /// <inheritdoc />
+    [HttpPost("device/confirmDepositDoor")]
+    public Task<DoorStateDto> ConfirmDepositDoorAsync(string doorCode, int reservationId) =>
+        _deviceService.ConfirmDepositDoorAsync(doorCode, reservationId);
+
     [HttpPost("device/armHome")]
     public ResponseDto ArmHome()
     {

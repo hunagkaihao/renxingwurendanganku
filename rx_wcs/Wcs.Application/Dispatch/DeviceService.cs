@@ -229,6 +229,25 @@ public class DeviceService : WcsAppService, IDeviceService
         }
     }
 
+    /// <inheritdoc />
+    public async Task<DoorStateDto> ConfirmDepositDoorAsync(string doorCode, int reservationId)
+    {
+        if (!_plcHelper.IsSimulation) return await GetDoorStateAsync(doorCode).ConfigureAwait(false);
+
+        await ManualDoorGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (reservationId > 0 && doorCode != null && PendingDoorJobs.TryGetValue(doorCode, out var pending) &&
+                pending.ReservationId == reservationId && _plcHelper.TryCloseSimulatedDepositDoor(doorCode))
+                _logger.LogInformation("手动确认留样，已关闭模拟柜门 | 柜门={DoorCode} | 预约={ReservationId}", doorCode, reservationId);
+            return await GetDoorStateAsync(doorCode).ConfigureAwait(false);
+        }
+        finally
+        {
+            ManualDoorGate.Release();
+        }
+    }
+
     /// <summary>新预约检查前，只复位同一柜门上已确认取消或异常结束的旧模拟预约。</summary>
     private async Task ResetAbortedSimulatedDoorAsync(string doorCode, int nextReservationId)
     {
@@ -240,7 +259,7 @@ public class DeviceService : WcsAppService, IDeviceService
                 return;
 
             if (await _wmsService.IsSampleDoorReservationAbortedAsync(previous.ReservationId.Value, doorCode)
-                    .WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false) && _plcHelper.TryResetSimulatedDepositDoor(doorCode))
+                    .WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false) && _plcHelper.TryCloseSimulatedDepositDoor(doorCode, clearWindow: true))
             {
                 PendingDoorJobs.Remove(doorCode);
                 _logger.LogInformation("已复位结束预约的模拟柜门 | 柜门={DoorCode} | 原预约={ReservationId} | 新预约={NextReservationId} | 关门=true | 有料=false",
