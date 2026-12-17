@@ -65,8 +65,11 @@ public class WarehouseManagementApplicationAutoMapperProfile : Profile
         CreateMap<UpdateCellDto, Cell>(MemberList.None); 
         CreateMap<Cell, UpdateCellDto>();
         CreateMap<Cell, CellDto>()
-            // 库存查询在应用服务中填充实物条码，通用库位映射不负责该字段。
-            .ForMember(dest => dest.MaterialBarcode, opt => opt.Ignore());
+            // 库存查询在应用服务中从实物记录补充以下字段。
+            .ForMember(dest => dest.MaterialBarcode, opt => opt.Ignore())
+            .ForMember(dest => dest.MaterialType, opt => opt.Ignore())
+            .ForMember(dest => dest.RetentionPeriod, opt => opt.Ignore())
+            .ForMember(dest => dest.MaterialInDate, opt => opt.Ignore());
 
 
         CreateMap<CreateStockTaskDto, StockTask>(MemberList.None); ;

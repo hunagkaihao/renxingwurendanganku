@@ -68,10 +68,11 @@ namespace Lion.AbpPro.Extensions
                 Directory.CreateDirectory(Path.GetDirectoryName(jobFilePath)!);
                 var retainedJobFiles = configuration.GetValue("WarehouseJobFile:RetainedFileCountLimit", 100);
                 loggerConfiguration.WriteTo.Logger(jobLogger => jobLogger
-                    .Filter.ByIncludingOnly(logEvent => logEvent.Properties.TryGetValue(WarehouseJobLog.PropertyName, out var marker) &&
-                        marker is ScalarValue { Value: true })
+                    .Filter.ByIncludingOnly(logEvent => logEvent.Level >= LogEventLevel.Error ||
+                        (logEvent.Properties.TryGetValue(WarehouseJobLog.PropertyName, out var marker) &&
+                         marker is ScalarValue { Value: true }))
                     .WriteTo.File(jobFilePath, rollingInterval: RollingInterval.Day, retainedFileCountLimit: retainedJobFiles));
-                Console.WriteLine($"[WMS 作业日志] 路径模板：{jobFilePath}（按天轮转，仅记录仓库作业事件）");
+                Console.WriteLine($"[WMS 作业日志] 路径模板：{jobFilePath}（按天轮转，记录仓库作业事件和系统错误）");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {

@@ -20,7 +20,7 @@ Serilog:
   WriteTo:
     - Name: Console
 
-# 只写入显式标记的仓库作业事件。每日轮转。
+# 写入显式标记的仓库作业事件及 Error、Fatal 级别的日志。每日轮转。
 # 合并旧现场配置时，移除 Serilog.WriteTo 中旧的 File 项。
 WarehouseJobFile:
   # 相对路径以程序所在目录为基准，现场可配置绝对路径。
