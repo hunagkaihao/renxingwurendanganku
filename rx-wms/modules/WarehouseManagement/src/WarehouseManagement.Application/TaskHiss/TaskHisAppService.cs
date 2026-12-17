@@ -107,9 +107,24 @@ namespace WarehouseManagement.TaskHiss
                         .Select(material => material.MaterialCode).FirstOrDefault()
             }));
 
-            // 旧历史记录优先按原任务编号找回当时的编码，再读取实物上已保存的编码。
-            var historicalTasks = queryResult.Where(x => string.IsNullOrWhiteSpace(x.taskHis.SampleMaterialCode))
-                .Select(x => x.taskHis).ToList();
+            var smartLabCodes = await GetSmartLabCodesByHistoryIdAsync(queryResult.Select(x => x.taskHis).ToList());
+            var taskHisDtos = queryResult.Select(x =>
+            {
+                var taskHisDtos = ObjectMapper.Map<TaskHis, TaskHisDto>(x.taskHis);
+                taskHisDtos.MaterialCode = smartLabCodes.GetValueOrDefault(x.taskHis.Id) ?? x.materialCode;
+                return taskHisDtos;
+            }).ToList();
+
+            // 统计总数
+            var totalCount = queryResult.Count()+ input.SkipCount;
+
+            return new PagedResultDto<TaskHisDto>(totalCount, taskHisDtos);
+        }
+
+        /// <summary>按历史记录 ID 读取智慧实验室编码，优先用归档值，再查原任务和实物。</summary>
+        private async Task<Dictionary<int, string>> GetSmartLabCodesByHistoryIdAsync(IReadOnlyCollection<TaskHis> histories)
+        {
+            var historicalTasks = histories.Where(history => string.IsNullOrWhiteSpace(history.SampleMaterialCode)).ToList();
             var taskIds = historicalTasks.Select(task => task.StockTaskId).Where(id => id > 0).Distinct().ToList();
             var codeByTaskId = new Dictionary<int, string>();
             if (taskIds.Count > 0)
@@ -123,24 +138,13 @@ namespace WarehouseManagement.TaskHiss
             var barcodes = historicalTasks.Where(task => !codeByTaskId.ContainsKey(task.StockTaskId))
                 .Select(task => task.MaterialBarcode).Where(barcode => !string.IsNullOrEmpty(barcode)).Distinct().ToList();
             var boxes = barcodes.Count == 0 ? new List<MaterialBox>()
-                : await AsyncExecuter.ToListAsync(materialBoxQueryable.Where(box => barcodes.Contains(box.MaterialBoxBarcode)));
+                : await _materialBoxRepository.GetListAsync(box => barcodes.Contains(box.MaterialBoxBarcode));
             var codeByBarcode = boxes.Where(box => !string.IsNullOrWhiteSpace(box.SmartLabMaterialCode))
                 .OrderByDescending(box => box.Id).ToLookup(box => box.MaterialBoxBarcode, box => box.SmartLabMaterialCode);
 
-            var taskHisDtos = queryResult.Select(x =>
-            {
-                var taskHisDtos = ObjectMapper.Map<TaskHis, TaskHisDto>(x.taskHis);
-                taskHisDtos.MaterialCode = x.taskHis.SampleMaterialCode
-                    ?? (codeByTaskId.TryGetValue(x.taskHis.StockTaskId, out var code) ? code : null)
-                    ?? codeByBarcode[x.taskHis.MaterialBarcode].FirstOrDefault()
-                    ?? x.materialCode;
-                return taskHisDtos;
-            }).ToList();
-
-            // 统计总数
-            var totalCount = queryResult.Count()+ input.SkipCount;
-
-            return new PagedResultDto<TaskHisDto>(totalCount, taskHisDtos);
+            return histories.ToDictionary(history => history.Id, history => history.SampleMaterialCode
+                ?? codeByTaskId.GetValueOrDefault(history.StockTaskId)
+                ?? codeByBarcode[history.MaterialBarcode].FirstOrDefault());
         }
 
         public async Task<PagedResultDto<TaskHisDetailDto>> GetPagingDetailListAsync(
@@ -171,11 +175,12 @@ namespace WarehouseManagement.TaskHiss
                         };
 
             var queryResult = await AsyncExecuter.ToListAsync(query);
+            var smartLabCodes = await GetSmartLabCodesByHistoryIdAsync(queryResult.Select(x => x.taskHis).Take(1).ToList());
             var taskHisDetailDtos = queryResult.Select(x => new TaskHisDetailDto
             {
                 Id = x.taskHis.Id,
                 StockBarcode = x.taskHis.MaterialBarcode,
-                GoodsCode = x.materialCode,
+                GoodsCode = smartLabCodes.GetValueOrDefault(x.taskHis.Id) ?? x.materialCode,
                 GoodsName = x.materialBox.MaterialBoxName,
                 GoodsSpec = x.materialBox.CellModel,
                 GoodsUnits = x.materialBox.MaterialUnit,
