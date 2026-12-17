@@ -15,6 +15,9 @@ public static class Db500GantryCommand
     /// <summary>出入库命令中条码的起始偏移，单位为字节。</summary>
     public const int BarcodeOffset = 22;
 
+    /// <summary>出入库命令中柜门编号的起始偏移，单位为字节。</summary>
+    public const int DoorOffset = 18;
+
     /// <summary>按 PLC 物理列和面取得 DB500 产品号。面号 1 为左、2 为右。</summary>
     public static int ProductNumberForRack(ushort column, ushort face)
     {

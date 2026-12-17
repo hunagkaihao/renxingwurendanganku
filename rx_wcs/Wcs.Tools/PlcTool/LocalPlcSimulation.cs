@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using Wcs.ConfigTool;
 using System.Collections.Generic;
 using System.Linq;
@@ -156,8 +157,8 @@ public sealed class LocalPlcSimulation : IDisposable
         }
     }
 
-    /// <summary>关闭模拟柜门。复位旧预约时可同时清除窗口有料信号。</summary>
-    public bool TryCloseDepositDoor(string doorCode, bool clearWindow)
+    /// <summary>关闭模拟柜门，同时设置窗口有料信号。正在开锁时不改变传感器。</summary>
+    public bool TryCloseDepositDoor(string doorCode, bool hasArchive)
     {
         lock (_gate)
         {
@@ -165,7 +166,7 @@ public sealed class LocalPlcSimulation : IDisposable
             if (_disposed || !_doorStatusTags.TryGetValue(commandTag, out var statusTag) || _pending.ContainsKey(commandTag))
                 return false;
 
-            if (clearWindow) Set($"WindowHasArchive_{doorCode}", bool.FalseString);
+            Set($"WindowHasArchive_{doorCode}", hasArchive.ToString());
             Set(statusTag, bool.TrueString);
             return true;
         }
@@ -213,6 +214,13 @@ public sealed class LocalPlcSimulation : IDisposable
                         Set(PlcInventorySnapshot.TagName, Encoding.Latin1.GetString(_inventoryFrame));
                         command.AwaitingCell = true;
                         continue;
+                    }
+                    if (command.Tag == "Lm_Cmd" && BinaryPrimitives.ReadUInt16BigEndian(command.Frame) == 7)
+                    {
+                        // 模拟龙门从柜门取走样品，下一笔留样仍可检查到空窗口。
+                        var door = BinaryPrimitives.ReadUInt16BigEndian(command.Frame.AsSpan(Db500GantryCommand.DoorOffset));
+                        var archiveTag = $"WindowHasArchive_{door}";
+                        if (_tags.ContainsKey(archiveTag)) Set(archiveTag, bool.FalseString);
                     }
                     Respond(command, 2);
                     if (command.Tag == "Lm_Cmd")

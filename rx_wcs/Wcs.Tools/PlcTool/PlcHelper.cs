@@ -88,9 +88,9 @@ namespace Wcs.PlcTool;
             }
         }
 
-        /// <summary>仅关闭本地模拟柜门。复位旧预约时可同时清除窗口有料信号。</summary>
-        public bool TryCloseSimulatedDepositDoor(string doorCode, bool clearWindow = false) =>
-            _simulation?.TryCloseDepositDoor(doorCode, clearWindow) == true;
+        /// <summary>仅关闭本地模拟柜门，同时设置窗口有料信号。</summary>
+        public bool TryCloseSimulatedDepositDoor(string doorCode, bool hasArchive) =>
+            _simulation?.TryCloseDepositDoor(doorCode, hasArchive) == true;
 
         /// <summary>
         /// 判断Plc变量是否存在
