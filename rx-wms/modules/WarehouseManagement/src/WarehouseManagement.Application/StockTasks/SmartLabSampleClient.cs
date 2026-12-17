@@ -62,16 +62,23 @@ public sealed class SmartLabSampleClient
             jobLog.Warning("智慧实验室留样校验未通过 | 条码={Barcode} 业务状态码={BusinessCode}", barcode, result.Code);
             throw new UserFriendlyException(result.Data.Message ?? "智慧实验室未找到匹配的留样条码");
         }
-        if (result.Data.Valid != true || result.Data.MaterialType is not ("ML" or "LL") ||
+        // 智慧实验室可返回简写，留样预约和库位分配统一使用 ML 或 LL。
+        var materialType = result.Data.MaterialType switch
+        {
+            "M" or "ML" => "ML",
+            "L" or "LL" => "LL",
+            _ => null
+        };
+        if (result.Data.Valid != true || materialType == null ||
             string.IsNullOrWhiteSpace(result.Data.MaterialCode) || result.Data.ValidityDays is null or <= 0)
         {
             jobLog.Warning("智慧实验室留样校验返回的物料数据无效 | 条码={Barcode} 校验通过={Valid} 类型有效={ValidMaterialType} 有物料编码={HasMaterialCode} 有效期天数={ValidityDays}",
-                barcode, result.Data.Valid, result.Data.MaterialType is "ML" or "LL",
+                barcode, result.Data.Valid, materialType != null,
                 !string.IsNullOrWhiteSpace(result.Data.MaterialCode), result.Data.ValidityDays);
             throw new UserFriendlyException("智慧实验室返回的物料类型、物料编码或有效期无效");
         }
 
-        return result.Data;
+        return result.Data with { MaterialType = materialType };
     }
 
     /// <summary>智慧实验室扫码接口的统一响应。</summary>
