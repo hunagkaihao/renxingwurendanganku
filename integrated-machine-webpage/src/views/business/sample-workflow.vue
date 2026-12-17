@@ -39,12 +39,19 @@
               <option value="LL">粒料</option>
             </select>
           </label>
-          <label>完整物料条码
-            <input id="sample-barcode" ref="barcode" :value="barcode" autocomplete="off" autocapitalize="off"
-              autocorrect="off" :spellcheck="false" :disabled="submitting || wmsOnly"
-              @input="readBarcodeInput" @click.stop="keyboardField = 'barcode'" @keydown.enter="submitScannedBarcode"
-              :placeholder="direction === 'in' ? '请扫描或输入完整实物条码' : '扫描条码，或在下方选择在库样品'" />
-          </label>
+          <div class="barcode-field">
+            <label for="sample-barcode">完整物料条码</label>
+            <div class="barcode-input" :class="{ 'has-clear-button': direction === 'in' && barcode }">
+              <input id="sample-barcode" ref="barcode" :value="barcode" autocomplete="off" autocapitalize="off"
+                autocorrect="off" :spellcheck="false" :disabled="submitting || wmsOnly"
+                @input="readBarcodeInput" @click.stop="keyboardField = 'barcode'" @keydown.enter="submitScannedBarcode"
+                :placeholder="direction === 'in' ? '请扫描或输入完整实物条码' : '扫描条码，或在下方选择在库样品'" />
+              <button v-if="direction === 'in' && barcode" type="button" class="clear-barcode-button"
+                aria-label="清空物料条码" :disabled="submitting || wmsOnly" @click.stop="clearBarcode">
+                <Icon type="md-close" size="20" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
           <label v-if="direction === 'out'">库位（选填，列-面-层-节-位）
             <input id="sample-cell" ref="cellCode" v-model="cellCode" autocomplete="off" :disabled="submitting || wmsOnly"
               @click.stop="keyboardField = 'cellCode'" placeholder="例如 1-2-3-1-2" />
@@ -713,6 +720,13 @@ export default class SampleWorkflow extends AbpBase {
     const input = event.currentTarget as HTMLInputElement;
     this.barcode = input.value;
   }
+  /** 清空留样条码并恢复输入焦点，便于直接重新扫码。 */
+  clearBarcode() {
+    if (this.submitting || this.wmsOnly) return;
+    this.barcode = '';
+    const input = this.$refs.barcode as HTMLInputElement | undefined;
+    if (input) input.focus();
+  }
   /** 扫码回车时读取输入框的最终值，再使用当前所选柜门提交留样。 */
   async submitScannedBarcode(event: KeyboardEvent) {
     if (this.direction !== 'in' || event.isComposing) return;
@@ -910,4 +924,17 @@ button[type='submit'] { background: #2465b2; color: white; }button:disabled { cu
 .reserved-door-details dd { margin: 0; overflow-wrap: anywhere; }
 .reserved-door-confirm { margin-left: 8px; background: #2465b2; color: #fff; }
 @media (max-width: 650px) { .workflow-header { padding: 12px 16px; }.workflow-content { padding: 12px; }.workflow-panel { padding: 16px; }.workflow-form button { width: 100%; } }
+.barcode-field { display: grid; gap: 7px; flex: 1 1 260px; min-width: 0; }
+.barcode-input { position: relative; min-width: 0; }
+.barcode-input.has-clear-button input { padding-inline-end: 46px; }
+.barcode-input .clear-barcode-button {
+  position: absolute;
+  inset-block: 1px;
+  inset-inline-end: 1px;
+  width: 44px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
 </style>
