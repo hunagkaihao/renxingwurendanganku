@@ -82,6 +82,6 @@ public sealed class SmartLabSampleClient
     /// <summary>智慧实验室扫码接口的统一响应。</summary>
     private sealed record Response(int Code, string Msg, Sample Data);
 
-    /// <summary>预约使用的校验结果。物料编码可为空，有效期单位为天。</summary>
-    public sealed record Sample(bool? Valid, string Message, string MaterialType, int? ValidityDays, string MaterialCode);
+    /// <summary>预约使用的校验结果。物料编码和样品名称可为空，有效期单位为天。</summary>
+    public sealed record Sample(bool? Valid, string Message, string MaterialType, int? ValidityDays, string MaterialCode, string SampleName);
 }

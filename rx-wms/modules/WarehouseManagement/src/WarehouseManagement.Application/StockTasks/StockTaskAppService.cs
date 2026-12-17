@@ -626,11 +626,15 @@ namespace WarehouseManagement.StockTasks
             return CellManager.UsesRackStorageOrder(prefix) ? prefix : null;
         }
 
-        /// <summary>按实物条码保存智慧实验室确认的留样类型和有效期天数。</summary>
+        /// <summary>按实物条码保存智慧实验室确认的样品名称、物料编码、留样类型和有效期天数。</summary>
         private async Task<MaterialBox> SaveSmartLabSampleAsync(string barcode, MaterialBox box, SmartLabSampleClient.Sample sample)
         {
             var boxExists = box != null;
             box ??= new MaterialBox(barcode, barcode);
+            if (!string.IsNullOrWhiteSpace(sample.SampleName))
+                box.MaterialBoxName = sample.SampleName.Trim();
+            if (!string.IsNullOrWhiteSpace(sample.MaterialCode))
+                box.SmartLabMaterialCode = sample.MaterialCode.Trim();
             box.CellModel = sample.MaterialType;
             box.RetentionPeriod = sample.ValidityDays.Value.ToString(CultureInfo.InvariantCulture);
             return boxExists ? await _materialBoxRepository.UpdateAsync(box, true) : await _materialBoxRepository.InsertAsync(box, true);

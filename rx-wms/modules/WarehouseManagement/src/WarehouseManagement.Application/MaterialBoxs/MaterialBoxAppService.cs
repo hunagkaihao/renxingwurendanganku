@@ -175,7 +175,7 @@ namespace WarehouseManagement.MaterialBoxs
             {
                 Id = archiveBox.Id,
                 MaterialBoxBarcode = archiveBox.MaterialBoxBarcode,
-                MaterialCode = materialCodeById[archiveBox.Id],
+                MaterialCode = archiveBox.SmartLabMaterialCode ?? materialCodeById[archiveBox.Id],
                 MaterialBoxName = archiveBox.MaterialBoxName,
                 CellModel = archiveBox.CellModel,
                 CellCode = cellCodeById.TryGetValue(archiveBox.CellId, out var cellCode) ? cellCode : null,

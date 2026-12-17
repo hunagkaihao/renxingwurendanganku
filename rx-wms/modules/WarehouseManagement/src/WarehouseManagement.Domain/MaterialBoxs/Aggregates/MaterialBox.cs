@@ -1,10 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Serilog;
+using Volo.Abp.Data;
 using Volo.Abp.Domain.Entities.Auditing;
 using Volo.Abp.MultiTenancy;
 
@@ -70,6 +72,15 @@ namespace WarehouseManagement.MaterialBoxs.Aggregates
         /// </summary>
         [Required]
         public string MaterialBoxName { get; set; }
+
+        /// <summary>智慧实验室返回的物料编码，保存在实物扩展属性中，可为空。</summary>
+        [NotMapped]
+        public string SmartLabMaterialCode
+        {
+            get => this.GetProperty<string>(nameof(SmartLabMaterialCode));
+            set => this.SetProperty(nameof(SmartLabMaterialCode), value);
+        }
+
         /// <summary>
         /// 物料盒条码
         /// </summary>
