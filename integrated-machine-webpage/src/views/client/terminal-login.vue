@@ -24,9 +24,22 @@
               :disabled="submitting" placeholder="请输入 WMS 账号" @focus="activateInput('account')"
               @click.stop="activateInput('account', true)">
             <label for="terminal-password">密码</label>
-            <input id="terminal-password" ref="password" v-model="password" type="password" autocomplete="new-password" :readonly="!credentialsEditable.password"
-              :disabled="submitting" placeholder="请输入密码" @focus="activateInput('password')"
-              @click.stop="activateInput('password', true)">
+            <div class="sample-login-password" :class="{ 'has-password': password }">
+              <input id="terminal-password" ref="password" v-model="password" :type="passwordVisible ? 'text' : 'password'"
+                autocomplete="new-password" :readonly="!credentialsEditable.password" :disabled="submitting"
+                placeholder="请输入密码" @focus="activateInput('password')" @click.stop="activateInput('password', true)">
+              <div class="sample-login-password-actions">
+                <button v-if="password" type="button" :disabled="submitting" aria-label="清空密码" title="清空密码"
+                  @mousedown.prevent @click.stop="clearPassword">
+                  <Icon type="md-close" size="22" aria-hidden="true" />
+                </button>
+                <button type="button" :disabled="submitting || !password"
+                  :aria-label="passwordVisible ? '隐藏密码' : '显示密码'" :title="passwordVisible ? '隐藏密码' : '显示密码'"
+                  @mousedown.prevent @click.stop="passwordVisible = !passwordVisible">
+                  <Icon :type="passwordVisible ? 'md-eye-off' : 'md-eye'" size="22" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
             <TerminalKeyboard v-if="keyboardOpen" id="terminal-keyboard" :disabled="submitting" @click.native.stop @type-key="typeKey" />
             <button type="submit" class="sample-login-submit" :disabled="submitting || !destination">
               {{ submitting ? '正在登录…' : '登录并继续' }}
@@ -104,6 +117,8 @@ export default class TerminalLogin extends AbpBase {
   account: string = '';
   /** 本次输入的密码，离开页面后清除。 */
   password: string = '';
+  /** 密码默认遮蔽，只有操作员点按图标后才显示。 */
+  passwordVisible = false;
   /** 输入框获得人工焦点后才允许编辑，配合关闭自动完成，减少浏览器在进入页面时回填已保存凭据。 */
   credentialsEditable = { account: false, password: false };
   /** 识别或会话初始化期间禁止重复提交。 */
@@ -164,9 +179,25 @@ export default class TerminalLogin extends AbpBase {
   resetCredentials() {
     this.account = '';
     this.password = '';
+    this.passwordVisible = false;
     this.credentialsEditable = { account: false, password: false };
     this.activeInput = 'account';
     this.closeKeyboard();
+  }
+
+  /** 删除最后一个字符后恢复密码遮蔽。 */
+  @Watch('password')
+  hideEmptyPassword(value: string) {
+    if (!value) this.passwordVisible = false;
+  }
+
+  /** 清空密码并将虚拟键盘的输入焦点留在密码框。 */
+  clearPassword() {
+    if (this.submitting) return;
+    this.password = '';
+    this.passwordVisible = false;
+    const input = this.$refs.password as HTMLInputElement | undefined;
+    if (input) input.focus();
   }
 
   /** 聚焦时允许编辑，点击输入框时同时展开屏幕键盘。 */
@@ -357,6 +388,7 @@ export default class TerminalLogin extends AbpBase {
     }
     const generation = ++this.generation;
     this.request = axios.CancelToken.source();
+    this.passwordVisible = false;
     this.submitting = true;
     try {
       const result = this.method === 'password'
