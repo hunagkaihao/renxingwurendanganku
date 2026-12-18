@@ -20,57 +20,57 @@ namespace WarehouseManagement.StockTasks
         /// </summary>
         NPSortStockOut = 1,
         /// <summary>
+        /// 盘库任务
+        /// </summary>
+        HpAnnualCheck = 2,
+        /// <summary>
         /// 物料借用出库
         /// </summary>
-        HPSortStockOut = 2,
+        HPSortStockOut = 3,
         /// <summary>
         /// 计划组盘入库
         /// </summary>
-        HPFullStockIn = 3,
+        HPFullStockIn = 4,
         /// <summary>
         /// 无计划补盘入库
         /// </summary>
-        NPSupllyStockIn = 4,
+        NPSupllyStockIn = 5,
         /// <summary>
         /// 计划补盘入库
         /// </summary>
-        HPSupplyStockIn = 5,
+        HPSupplyStockIn = 6,
         /// <summary>
         /// 实档案盒上架
         /// </summary>
-        FullSotckUp = 6,
+        FullSotckUp = 7,
         /// <summary>
         /// 实档案盒下架
         /// </summary>
-        FullStockDown = 7,
+        FullStockDown = 8,
         /// <summary>
         /// 空档案盒入库
         /// </summary>
-        EmptyStockIn = 8,
+        EmptyStockIn = 9,
         /// <summary>
         /// 空档案盒出库
         /// </summary>
-        EmptyStockOut = 9,
+        EmptyStockOut = 10,
         /// <summary>
         /// 封存品出库
         /// </summary>
-        SealedGoodsDown = 10,
+        SealedGoodsDown = 11,
         /// <summary>
         /// 无计划拣选出库
         /// </summary>
-        NpFullStockOut = 11,
+        NpFullStockOut = 12,
         /// <summary>
         /// 批量入库
         /// </summary>
-        HPBatchStockIn = 12,
+        HPBatchStockIn = 13,
         /// <summary>
         /// 批量出库
         /// </summary>
-        HPBatchStockOut = 13,
-        /// <summary>
-        /// 自动盘点下架
-        /// </summary>
-        HpAnnualCheckDown = 14,
+        HPBatchStockOut = 14,
         /// <summary>
         /// 盘盈入库
         /// </summary>

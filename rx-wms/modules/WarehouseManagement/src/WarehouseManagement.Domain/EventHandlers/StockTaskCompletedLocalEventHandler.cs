@@ -55,7 +55,7 @@ namespace WarehouseManagement.EventHandlers
             if (eventData.TaskTypeCode == TaskType.NpFullStockOut
                 || eventData.TaskTypeCode == TaskType.NPSortStockOut
                 || eventData.TaskTypeCode == TaskType.EmptyStockOut
-                || eventData.TaskTypeCode == TaskType.HpAnnualCheckDown)
+                || eventData.TaskTypeCode == TaskType.HpAnnualCheck)
             {
                 //await _storageBoxManager.UpdateOutStockCellAsync(eventData.StockBarcode, eventData.StartCellId, stockTask.Details);
             }

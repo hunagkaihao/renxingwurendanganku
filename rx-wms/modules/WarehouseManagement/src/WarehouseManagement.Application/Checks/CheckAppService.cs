@@ -266,7 +266,7 @@ namespace WarehouseManagement.Checks
                 stockTask.PlanId = checkId;
                 stockTask.PlanTypeCode = "Check";
                 stockTask.EndCellId = cellId;
-                stockTask.TaskTypeCode = TaskType.HpAnnualCheckDown;
+                stockTask.TaskTypeCode = TaskType.HpAnnualCheck;
                 stockTask.TaskStatus = TaskStatus.Executing;
                 stockTask.StartCellId = cellId;
                 stockTask.StartCellCode = cellCode;

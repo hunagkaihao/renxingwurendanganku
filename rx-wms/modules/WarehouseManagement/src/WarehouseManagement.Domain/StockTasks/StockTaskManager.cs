@@ -66,7 +66,7 @@ namespace WarehouseManagement.StockTasks
                 TaskType.HPBatchStockOut or
                 TaskType.LossOut => "StockOut",
 
-                TaskType.HpAnnualCheckDown => "CheckDown",
+                TaskType.HpAnnualCheck => "CheckDown",
                 _ => taskType.ToString()
             };
         }
@@ -881,7 +881,7 @@ namespace WarehouseManagement.StockTasks
 
             var previousStatus = entity.TaskStatus;
             // 盘点任务仍由专用的结果确认流程收尾。
-            if (entity.TaskTypeCode != TaskType.HpAnnualCheckDown)
+            if (entity.TaskTypeCode != TaskType.HpAnnualCheck)
                 entity = await ApplyWcsStatusAsync(entity, status);
             await unitOfWork.CompleteAsync();
             if (entity.TaskStatus != previousStatus)
@@ -1016,7 +1016,7 @@ namespace WarehouseManagement.StockTasks
         //获取盘点任务
         public async Task<List<StockTask>>GetCheckList()
         {
-            return await _stockTaskRepository.GetListAsync(x => x.TaskTypeCode == TaskType.HpAnnualCheckDown);
+            return await _stockTaskRepository.GetListAsync(x => x.TaskTypeCode == TaskType.HpAnnualCheck);
         }
 
         /// <summary>
@@ -1045,7 +1045,7 @@ namespace WarehouseManagement.StockTasks
             if (stockTask == null)
                 return new ResultWcsTaskDto(false, "任务不存在或已完成");
 
-            if (stockTask.TaskTypeCode == TaskType.HpAnnualCheckDown)
+            if (stockTask.TaskTypeCode == TaskType.HpAnnualCheck)
             {
                 // 盘点任务使用独立的盘点结果确认流程，不在普通库存状态处理器中提交库存。
                 return new ResultWcsTaskDto(true, "盘点任务状态已接收");
@@ -1153,7 +1153,7 @@ namespace WarehouseManagement.StockTasks
                 stockTask.PlanId = planId;
                 stockTask.PlanTypeCode = planType;
                 stockTask.EndCellId = cellId;
-                stockTask.TaskTypeCode = TaskType.HpAnnualCheckDown;
+                stockTask.TaskTypeCode = TaskType.HpAnnualCheck;
                 stockTask.TaskStatus = TaskStatus.OrderCatched;
                 stockTask.StartCellId = cellId;
                 stockTask.StartCellCode = cellCode;

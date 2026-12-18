@@ -1348,7 +1348,7 @@ namespace WarehouseManagement.StockTasks
             await WCSSetCell(stockId);
             var mge = await _stockTaskManagement.FindByIdAsync(stockId);
             
-            if (mge.TaskTypeCode == TaskType.HpAnnualCheckDown)
+            if (mge.TaskTypeCode == TaskType.HpAnnualCheck)
             {
                 //_storageManager.UnLockCell(mge.StartCellId);
                 //_storageManager.UnLockCell(mge.EndCellId);
