@@ -33,6 +33,7 @@ namespace WarehouseManagement.TaskHiss.Aggregates
             EndCellPosition = stockTask.EndCellCode;
             MaterialBarcode = stockTask.MaterialBoxBarcode;
             SampleMaterialCode = stockTask.SampleMaterialCode;
+            TaskOperator = stockTask.TaskOperator;
             Details = new List<TaskHisDetail>();
             foreach (StockTaskDetail detail in stockTaskDetails)
             {
@@ -80,7 +81,7 @@ namespace WarehouseManagement.TaskHiss.Aggregates
         //结束库位
         public string EndCellPosition { get; set; }
         /// <summary>
-        /// 任务操作者
+        /// 创建原任务时记录的发起人账号或外部系统名称。
         /// </summary>
         public string TaskOperator { get; set; }
         /// <summary>

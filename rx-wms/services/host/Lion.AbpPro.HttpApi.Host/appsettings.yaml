@@ -88,6 +88,8 @@ WCS:
 # 一体机未手选留样类型时，由 WMS 调用此网关校验。非免登环境通过 SmartLabSample__BearerToken 配置令牌。
 SmartLabSample:
   ScanUrl: 'http://192.168.9.100:31080/integration/v1/api/resinSample/scan'
+  # 智慧实验室直接调用 WMS 创建任务时使用的专用登录账号，按现场账号填写。
+  WmsCallerUserName: '智慧实验室'
 
 # 一体机留样页面配置。
 Terminal:

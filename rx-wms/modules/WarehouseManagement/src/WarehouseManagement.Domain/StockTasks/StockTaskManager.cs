@@ -405,7 +405,8 @@ namespace WarehouseManagement.StockTasks
         /// <param name="materialBox">物料码</param>
         /// <returns></returns>
         /// <exception cref="UserFriendlyException"></exception>
-        public async Task<StockTask> CreateWCSIn(string manageTypeCode, MaterialBox materialBox)
+        /// <param name="taskOperator">外部系统展示名称，未指定时记录当前登录账号。</param>
+        public async Task<StockTask> CreateWCSIn(string manageTypeCode, MaterialBox materialBox, string taskOperator = null)
         {
             Cell boundCell = null;
             if (materialBox.CellId > 0)
@@ -440,7 +441,8 @@ namespace WarehouseManagement.StockTasks
             {
                 entity = new StockTask(manageTypeCode, materialBox.MaterialBoxBarcode)
                 {
-                    SampleMaterialCode = materialBox.SmartLabMaterialCode
+                    SampleMaterialCode = materialBox.SmartLabMaterialCode,
+                    TaskOperator = taskOperator ?? _currentUser?.UserName
                 };
                 if (boundCell != null)
                 {
@@ -801,7 +803,8 @@ namespace WarehouseManagement.StockTasks
         /// <param name="materialBox"></param>
         /// <returns></returns>
         /// <exception cref="UserFriendlyException"></exception>
-        public async Task<StockTask> CreateWCSOut(string taskTypeCode, MaterialBox materialBox)
+        /// <param name="taskOperator">外部系统展示名称，未指定时记录当前登录账号。</param>
+        public async Task<StockTask> CreateWCSOut(string taskTypeCode, MaterialBox materialBox, string taskOperator = null)
         {
             // 判断物料容器状态
             if (materialBox.CellId == 0)
@@ -821,7 +824,8 @@ namespace WarehouseManagement.StockTasks
             {
                 entity = new StockTask(taskTypeCode, materialBox.MaterialBoxBarcode, startCell.CellCode, startCell.Id)
                 {
-                    SampleMaterialCode = materialBox.SmartLabMaterialCode
+                    SampleMaterialCode = materialBox.SmartLabMaterialCode,
+                    TaskOperator = taskOperator ?? _currentUser?.UserName
                 };
                 
                 entity = await _stockTaskRepository.InsertAsync(entity, true);

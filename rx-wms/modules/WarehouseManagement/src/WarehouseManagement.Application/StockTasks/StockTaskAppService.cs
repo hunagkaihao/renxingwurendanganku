@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Lion.AbpPro.Extension.Customs.Dtos;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Configuration;
 using Serilog;
 using Volo.Abp;
 using Volo.Abp.Application.Dtos;
@@ -501,7 +502,7 @@ namespace WarehouseManagement.StockTasks
                 throw new UserFriendlyException("目标库位不是匹配物料类型的可用空闲货架库位");
 
             // 预约只预留点位，不下发设备指令，仍等待现场扫码执行。
-            var stockTask = await _stockTaskManagement.CreateWCSIn(TaskType.NPFullStockIn.ToString(), materialBoxObj);
+            var stockTask = await _stockTaskManagement.CreateWCSIn(TaskType.NPFullStockIn.ToString(), materialBoxObj, GetExternalTaskOperator());
             stockTask.StartCellId = startCell.Id;
             stockTask.StartCellCode = startCell.CellCode;
             stockTask.EndCellId = targetCell.Id;
@@ -1053,7 +1054,7 @@ namespace WarehouseManagement.StockTasks
                 return await DispatchToRequestedStationAsync(box, input.EndStationCode.Trim());
 
             //创建任务
-            var stock = await CreateWCSOut(new CreateStockOutTaskDto { MaterialBoxId = box.Id });
+            var stock = await CreateStockOutAsync(new CreateStockOutTaskDto { MaterialBoxId = box.Id });
             if (stock == null)
             {
                 throw new UserFriendlyException(message: "创建任务失败");
@@ -1093,7 +1094,10 @@ namespace WarehouseManagement.StockTasks
         /// </summary>
         /// <param name="input"></param>
         /// <returns></returns>
-        public async Task<StockTaskDto> CreateWCSOut(CreateStockOutTaskDto input)
+        public Task<StockTaskDto> CreateWCSOut(CreateStockOutTaskDto input) => CreateStockOutAsync(input, GetExternalTaskOperator());
+
+        /// <summary>创建并下发普通出库，直接对接调用可指定已识别的外部系统名称。</summary>
+        private async Task<StockTaskDto> CreateStockOutAsync(CreateStockOutTaskDto input, string taskOperator = null)
         {
             if (input == null || (input.MaterialBoxId <= 0 && string.IsNullOrWhiteSpace(input.MaterialCode)))
             {
@@ -1122,12 +1126,20 @@ namespace WarehouseManagement.StockTasks
             {
                 stockTask = await _stockTaskManagement.CreateWCSOut(
                     TaskType.NPSortStockOut.ToString(),
-                    materialBoxObj);
+                    materialBoxObj, taskOperator);
                 await unitOfWork.CompleteAsync();
             }
 
             await WCSSetCell(stockTask.Id);
             return base.ObjectMapper.Map<StockTask, StockTaskDto>(stockTask);
+        }
+
+        /// <summary>仅以已认证的专用登录账号识别智慧实验室直接调用。</summary>
+        private string GetExternalTaskOperator()
+        {
+            var account = LazyServiceProvider.LazyGetService<IConfiguration>()?["SmartLabSample:WmsCallerUserName"] ?? "smartlab";
+            return CurrentUser.IsAuthenticated && !string.IsNullOrWhiteSpace(account) &&
+                string.Equals(CurrentUser.UserName, account.Trim(), StringComparison.OrdinalIgnoreCase) ? "智慧实验室" : null;
         }
 
         [Authorize(WarehouseManagementPermissions.StockTaskManagement.Create)]

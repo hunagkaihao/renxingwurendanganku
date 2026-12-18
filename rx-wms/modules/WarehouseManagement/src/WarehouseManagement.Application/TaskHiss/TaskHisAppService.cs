@@ -10,12 +10,14 @@ using Volo.Abp;
 using Volo.Abp.Application.Dtos;
 using Volo.Abp.Data;
 using Volo.Abp.Domain.Repositories;
+using Volo.Abp.Identity;
 using WarehouseManagement.TaskHiss.Aggregates;
 using Lion.AbpPro.Extension.System;
 using System.Linq;
 using WarehouseManagement.Goodss;
 using WarehouseManagement.Cells;
 using WarehouseManagement.StockTasks;
+using WarehouseManagement.StockTasks.Aggregates;
 using WarehouseManagement.Material;
 using WarehouseManagement.MaterialBoxs;
 using WarehouseManagement.MaterialBoxs.Aggregates;
@@ -107,11 +109,19 @@ namespace WarehouseManagement.TaskHiss
                         .Select(material => material.MaterialCode).FirstOrDefault()
             }));
 
-            var smartLabCodes = await GetSmartLabCodesByHistoryIdAsync(queryResult.Select(x => x.taskHis).ToList());
+            var histories = queryResult.Select(x => x.taskHis).ToList();
+            var sourceTasks = await GetSourceTasksAsync(histories.Where(history =>
+                string.IsNullOrWhiteSpace(history.SampleMaterialCode) || string.IsNullOrWhiteSpace(history.TaskOperator)));
+            var smartLabCodes = await GetSmartLabCodesByHistoryIdAsync(histories, sourceTasks);
+            var users = await GetHistoricalUserNamesAsync(histories, sourceTasks);
             var taskHisDtos = queryResult.Select(x =>
             {
                 var taskHisDtos = ObjectMapper.Map<TaskHis, TaskHisDto>(x.taskHis);
                 taskHisDtos.MaterialCode = smartLabCodes.GetValueOrDefault(x.taskHis.Id) ?? x.materialCode;
+                var sourceTask = sourceTasks.GetValueOrDefault(x.taskHis.StockTaskId);
+                taskHisDtos.UserName = !string.IsNullOrWhiteSpace(x.taskHis.TaskOperator) ? x.taskHis.TaskOperator
+                    : !string.IsNullOrWhiteSpace(sourceTask?.TaskOperator) ? sourceTask.TaskOperator
+                    : sourceTask?.CreatorId is Guid creatorId ? users.GetValueOrDefault(creatorId) : null;
                 return taskHisDtos;
             }).ToList();
 
@@ -121,19 +131,39 @@ namespace WarehouseManagement.TaskHiss
             return new PagedResultDto<TaskHisDto>(totalCount, taskHisDtos);
         }
 
-        /// <summary>按历史记录 ID 读取智慧实验室编码，优先用归档值，再查原任务和实物。</summary>
-        private async Task<Dictionary<int, string>> GetSmartLabCodesByHistoryIdAsync(IReadOnlyCollection<TaskHis> histories)
+        /// <summary>按任务编号读取原任务，包括已软删除的归档任务。</summary>
+        private async Task<Dictionary<int, StockTask>> GetSourceTasksAsync(IEnumerable<TaskHis> histories)
         {
-            var historicalTasks = histories.Where(history => string.IsNullOrWhiteSpace(history.SampleMaterialCode)).ToList();
-            var taskIds = historicalTasks.Select(task => task.StockTaskId).Where(id => id > 0).Distinct().ToList();
-            var codeByTaskId = new Dictionary<int, string>();
-            if (taskIds.Count > 0)
-            {
-                using var includeArchived = _dataFilter.Disable<ISoftDelete>();
-                var stockTasks = await _stockTaskRepository.GetListAsync(task => taskIds.Contains(task.Id));
-                codeByTaskId = stockTasks.Where(task => !string.IsNullOrWhiteSpace(task.SampleMaterialCode))
-                    .ToDictionary(task => task.Id, task => task.SampleMaterialCode);
-            }
+            var taskIds = histories.Select(history => history.StockTaskId).Where(id => id > 0).Distinct().ToList();
+            if (taskIds.Count == 0) return new Dictionary<int, StockTask>();
+            using var includeArchived = _dataFilter.Disable<ISoftDelete>();
+            var stockTasks = await _stockTaskRepository.GetListAsync(task => taskIds.Contains(task.Id));
+            return stockTasks.ToDictionary(task => task.Id);
+        }
+
+        /// <summary>历史记录未保存用户名时，用原任务的创建人 ID 查现有账号。</summary>
+        private async Task<Dictionary<Guid, string>> GetHistoricalUserNamesAsync(IReadOnlyCollection<TaskHis> histories,
+            IReadOnlyDictionary<int, StockTask> sourceTasks)
+        {
+            var creatorIds = histories.Where(history => string.IsNullOrWhiteSpace(history.TaskOperator))
+                .Select(history => sourceTasks.GetValueOrDefault(history.StockTaskId))
+                .Where(task => task?.CreatorId != null && string.IsNullOrWhiteSpace(task.TaskOperator))
+                .Select(task => task.CreatorId.Value).Distinct().ToList();
+            var users = new Dictionary<Guid, string>();
+            if (creatorIds.Count == 0) return users;
+            var repository = LazyServiceProvider.LazyGetRequiredService<IIdentityUserRepository>();
+            foreach (var creatorId in creatorIds)
+                users[creatorId] = (await repository.FindAsync(creatorId))?.UserName;
+            return users;
+        }
+
+        /// <summary>按历史记录 ID 读取智慧实验室编码，优先用归档值，再查原任务和实物。</summary>
+        private async Task<Dictionary<int, string>> GetSmartLabCodesByHistoryIdAsync(IReadOnlyCollection<TaskHis> histories,
+            IReadOnlyDictionary<int, StockTask> sourceTasks)
+        {
+            var historicalTasks = histories.Where(history => string.IsNullOrWhiteSpace(history.SampleMaterialCode));
+            var codeByTaskId = sourceTasks.Values.Where(task => !string.IsNullOrWhiteSpace(task.SampleMaterialCode))
+                .ToDictionary(task => task.Id, task => task.SampleMaterialCode);
 
             var barcodes = historicalTasks.Where(task => !codeByTaskId.ContainsKey(task.StockTaskId))
                 .Select(task => task.MaterialBarcode).Where(barcode => !string.IsNullOrEmpty(barcode)).Distinct().ToList();
@@ -175,7 +205,9 @@ namespace WarehouseManagement.TaskHiss
                         };
 
             var queryResult = await AsyncExecuter.ToListAsync(query);
-            var smartLabCodes = await GetSmartLabCodesByHistoryIdAsync(queryResult.Select(x => x.taskHis).Take(1).ToList());
+            var histories = queryResult.Select(x => x.taskHis).Take(1).ToList();
+            var sourceTasks = await GetSourceTasksAsync(histories.Where(history => string.IsNullOrWhiteSpace(history.SampleMaterialCode)));
+            var smartLabCodes = await GetSmartLabCodesByHistoryIdAsync(histories, sourceTasks);
             var taskHisDetailDtos = queryResult.Select(x => new TaskHisDetailDto
             {
                 Id = x.taskHis.Id,

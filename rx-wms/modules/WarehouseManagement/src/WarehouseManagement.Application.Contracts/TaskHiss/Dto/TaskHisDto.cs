@@ -20,6 +20,8 @@ namespace WarehouseManagement.TaskHiss.Dto
         /// 关联的基础物料编码；无法确定关联时为空。
         /// </summary>
         public string MaterialCode { get; set; }
+        /// <summary>任务发起人账号，智慧实验室直接发起时为“智慧实验室”；历史来源无法识别时为空。</summary>
+        public string UserName { get; set; }
         /// <summary>
         /// 开始库位ID
         /// </summary>
