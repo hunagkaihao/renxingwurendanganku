@@ -26,6 +26,10 @@ namespace WarehouseManagement.TaskHiss.Dto
         /// </summary>
         public string GoodsBatchNo { get; set; }
         /// <summary>
+        /// 出入库任务的创建用户名。旧记录无法查到创建用户时为空。
+        /// </summary>
+        public string UserName { get; set; }
+        /// <summary>
         /// 物料单位
         /// </summary>
         public string GoodsUnits { get; set; }

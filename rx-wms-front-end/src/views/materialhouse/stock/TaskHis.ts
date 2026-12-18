@@ -164,7 +164,8 @@ export const tableDetailColumns: BasicColumn[] = [
   },
   {
     title: t('创建用户'),
-    dataIndex: 'goodsBatchNo',
+    dataIndex: 'userName',
+    customRender: ({ text }) => text || '-',
   },
   {
     title: t('创建时间'),

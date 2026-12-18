@@ -118,10 +118,8 @@ namespace WarehouseManagement.TaskHiss
             {
                 var taskHisDtos = ObjectMapper.Map<TaskHis, TaskHisDto>(x.taskHis);
                 taskHisDtos.MaterialCode = smartLabCodes.GetValueOrDefault(x.taskHis.Id) ?? x.materialCode;
-                var sourceTask = sourceTasks.GetValueOrDefault(x.taskHis.StockTaskId);
-                taskHisDtos.UserName = !string.IsNullOrWhiteSpace(x.taskHis.TaskOperator) ? x.taskHis.TaskOperator
-                    : !string.IsNullOrWhiteSpace(sourceTask?.TaskOperator) ? sourceTask.TaskOperator
-                    : sourceTask?.CreatorId is Guid creatorId ? users.GetValueOrDefault(creatorId) : null;
+                taskHisDtos.UserName = ResolveCreatorUserName(x.taskHis,
+                    sourceTasks.GetValueOrDefault(x.taskHis.StockTaskId), users);
                 return taskHisDtos;
             }).ToList();
 
@@ -129,6 +127,15 @@ namespace WarehouseManagement.TaskHiss
             var totalCount = queryResult.Count()+ input.SkipCount;
 
             return new PagedResultDto<TaskHisDto>(totalCount, taskHisDtos);
+        }
+
+        /// <summary>优先显示归档的任务创建用户，旧记录回查原任务及创建账号。</summary>
+        private static string ResolveCreatorUserName(TaskHis history, StockTask sourceTask,
+            IReadOnlyDictionary<Guid, string> userNames)
+        {
+            if (!string.IsNullOrWhiteSpace(history.TaskOperator)) return history.TaskOperator;
+            if (!string.IsNullOrWhiteSpace(sourceTask?.TaskOperator)) return sourceTask.TaskOperator;
+            return sourceTask?.CreatorId is Guid creatorId ? userNames.GetValueOrDefault(creatorId) : null;
         }
 
         /// <summary>按任务编号读取原任务，包括已软删除的归档任务。</summary>
@@ -206,8 +213,10 @@ namespace WarehouseManagement.TaskHiss
 
             var queryResult = await AsyncExecuter.ToListAsync(query);
             var histories = queryResult.Select(x => x.taskHis).Take(1).ToList();
-            var sourceTasks = await GetSourceTasksAsync(histories.Where(history => string.IsNullOrWhiteSpace(history.SampleMaterialCode)));
+            var sourceTasks = await GetSourceTasksAsync(histories.Where(history =>
+                string.IsNullOrWhiteSpace(history.SampleMaterialCode) || string.IsNullOrWhiteSpace(history.TaskOperator)));
             var smartLabCodes = await GetSmartLabCodesByHistoryIdAsync(histories, sourceTasks);
+            var users = await GetHistoricalUserNamesAsync(histories, sourceTasks);
             var taskHisDetailDtos = queryResult.Select(x => new TaskHisDetailDto
             {
                 Id = x.taskHis.Id,
@@ -218,6 +227,7 @@ namespace WarehouseManagement.TaskHiss
                 GoodsUnits = x.materialBox.MaterialUnit,
                 GoodsBand = x.materialBox.RetentionPeriod,
                 GoodsBatchNo = x.materialBox.MaterialPeople,
+                UserName = ResolveCreatorUserName(x.taskHis, sourceTasks.GetValueOrDefault(x.taskHis.StockTaskId), users),
                 CreationTime = x.materialBox.CreationTime
             }).ToList();
 

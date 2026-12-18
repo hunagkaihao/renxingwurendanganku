@@ -29419,6 +29419,8 @@ export class TaskHisDetailDto implements ITaskHisDetailDto {
     goodsSpec!: string | undefined;
     goodsBand!: string | undefined;
     goodsBatchNo!: string | undefined;
+    /** 出入库任务的创建用户名。 */
+    userName!: string | undefined;
     goodsUnits!: string | undefined;
     quantity!: number;
 
@@ -29444,6 +29446,7 @@ export class TaskHisDetailDto implements ITaskHisDetailDto {
             this.goodsSpec = _data["goodsSpec"];
             this.goodsBand = _data["goodsBand"];
             this.goodsBatchNo = _data["goodsBatchNo"];
+            this.userName = _data["userName"] ?? undefined;
             this.goodsUnits = _data["goodsUnits"];
             this.quantity = _data["quantity"];
         }
@@ -29469,6 +29472,7 @@ export class TaskHisDetailDto implements ITaskHisDetailDto {
         data["goodsSpec"] = this.goodsSpec;
         data["goodsBand"] = this.goodsBand;
         data["goodsBatchNo"] = this.goodsBatchNo;
+        data["userName"] = this.userName;
         data["goodsUnits"] = this.goodsUnits;
         data["quantity"] = this.quantity;
         return data;
@@ -29487,6 +29491,8 @@ export interface ITaskHisDetailDto {
     goodsSpec: string | undefined;
     goodsBand: string | undefined;
     goodsBatchNo: string | undefined;
+    /** 出入库任务的创建用户名。 */
+    userName?: string;
     goodsUnits: string | undefined;
     quantity: number;
 }
