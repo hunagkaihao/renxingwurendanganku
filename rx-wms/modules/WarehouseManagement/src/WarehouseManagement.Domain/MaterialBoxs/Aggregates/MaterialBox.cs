@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -35,11 +36,12 @@ namespace WarehouseManagement.MaterialBoxs.Aggregates
             CellId = cellId;
             if (cellId > 0)
             {
-                // 临时出库后回库不重置有效期起算时间，避免反复回库延长物料有效期。
-                if (!MaterialOutTime.HasValue)
+                // 首次回库前留存原起算时间，后续回库只刷新最近入库时间。
+                if (MaterialOutTime.HasValue && this.GetProperty<string>(nameof(RetentionStartDate)) == null)
                 {
-                    MaterialInDate = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+                    this.SetProperty(nameof(RetentionStartDate), MaterialInDate ?? string.Empty);
                 }
+                MaterialInDate = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
                 MaterialOutTime = null;
                 BorrowFlag = 0;
             }
@@ -166,9 +168,14 @@ namespace WarehouseManagement.MaterialBoxs.Aggregates
         /// </summary>
         public string ClassName { get; set; }
         /// <summary>
-        /// 归档日期
+        /// 最近一次入库时间，使用 WMS 本地时间，格式为 yyyy-MM-dd HH:mm:ss。
         /// </summary>
         public string MaterialInDate { get; set; }
+
+        /// <summary>有效期起算时间。回库时保存在实物扩展属性中，既有记录沿用原入库时间。</summary>
+        [NotMapped]
+        public string RetentionStartDate => this.GetProperty<string>(nameof(RetentionStartDate)) ?? MaterialInDate;
+
         /// <summary>
         /// 最近一次出库时间
         /// </summary>

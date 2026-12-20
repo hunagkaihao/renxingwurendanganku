@@ -960,11 +960,11 @@ namespace WarehouseManagement.StockTasks
             var dispatchedCount = 0;
 
             foreach (var materialBox in materialBoxes
-                .OrderBy(box => box.MaterialInDate))
+                .OrderBy(box => box.RetentionStartDate))
             {
-                if (!DateTime.TryParse(materialBox.MaterialInDate, out var materialInTime) ||
+                if (!DateTime.TryParse(materialBox.RetentionStartDate, out var retentionStartTime) ||
                     !int.TryParse(materialBox.RetentionPeriod, out var validityDays) ||
-                    validityDays < 0 || materialInTime.AddDays(validityDays) > now)
+                    validityDays < 0 || retentionStartTime.AddDays(validityDays) > now)
                 {
                     continue;
                 }
