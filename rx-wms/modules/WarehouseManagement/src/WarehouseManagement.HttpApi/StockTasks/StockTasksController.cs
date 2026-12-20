@@ -209,6 +209,15 @@ namespace WarehouseManagement.StockTasks
         {
             return await _stockTaskAppService.ClientOutCell(input);
         }
+
+        /// <summary>提交管理员人工放入或取走后的密集架库存补录。</summary>
+        /// <param name="input">实物条码、库位及补录方向。</param>
+        [Authorize(Roles = "admin")]
+        [HttpPost("manualInventoryAdjustment")]
+        public Task AdjustManualInventoryAsync([FromBody] ManualInventoryAdjustmentInput input)
+        {
+            return _stockTaskAppService.AdjustManualInventoryAsync(input);
+        }
         [HttpPost("allInOutTask")]
         [SwaggerOperation(summary: "一体机物料任务", Tags = new[] { "StockTasks" })]
         public async Task<List<StockTaskDto>> GetInOutTask()

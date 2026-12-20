@@ -2,10 +2,14 @@
   <div class="sample-retention-page sample-workflow" @click="closeKeyboard" @keydown.esc="closeKeyboard">
     <header class="workflow-header">
       <h1>{{ operation }}</h1>
-      <div><span>{{ userName }}</span><button type="button" @click="returnHome">返回首页</button></div>
+      <div>
+        <span>{{ userName }}</span>
+        <button v-if="canAdjustInventory" type="button" :disabled="submitting || doorPending" @click="openManualInventory">物料补录</button>
+        <button type="button" @click="returnHome">返回首页</button>
+      </div>
     </header>
     <main class="workflow-content">
-      <p v-if="wmsOnly" class="workflow-info">当前为仅查询模式，可查看任务和库存；设备业务尚未接入。</p>
+      <p v-if="wmsOnly" class="workflow-info">当前可查看任务和库存，设备操作已停用。</p>
       <section class="sample-progress" :aria-label="operation + '进度'">
         <header><h2>{{ operation }}进度</h2><span data-testid="task-status" role="status">{{ progressSummary }}</span></header>
         <div class="sample-progress-scroll">
@@ -222,6 +226,7 @@ import AppConsts from '../../lib/appconst';
 import SampleCabinets from './stockin/sample-cabinets.vue';
 import TerminalKeyboard from '../client/terminal-keyboard.vue';
 import { typeTerminalKey } from '../../lib/terminal-keyboard';
+import { isTerminalAdmin } from '../../lib/terminal-registration';
 import { SampleTask, SampleCell, sampleBarcode, sampleTaskMatches, sampleTaskEnded,
   sampleTaskStep, sampleTaskLabel, readSampleTasks, readSampleTaskHistory, readSampleLocations, readSampleInventory,
   beginSampleDeposit, advanceSampleDeposit, cancelSampleDeposit, openReservedSampleDoor, dispatchSampleOut, authorizeSampleDoor, sampleWorkflowError, readRetentionRefreshInterval, readSamplingRefreshInterval,
@@ -342,6 +347,17 @@ export default class SampleWorkflow extends AbpBase {
   }
   /** 已登录会话的可读账号。 */
   get userName() { return this.$store.state.session.user ? this.$store.state.session.user.userName : ''; }
+
+  /** 只在持有管理员会话的终端显示库存补录入口。 */
+  get canAdjustInventory() {
+    return !!Util.abp.auth.getToken() && isTerminalAdmin(this.$store.state.session.user);
+  }
+
+  /** 打开补录页，并记录当前流程作为返回入口。 */
+  openManualInventory() {
+    if (!this.canAdjustInventory || this.submitting || this.doorPending) return;
+    this.$router.push({ name: 'manual-inventory', query: { from: this.$route.name, direction: this.direction } });
+  }
   /** 仅从实际任务集合取得当前任务。 */
   get selectedTask(): SampleTask | null { return this.tasks.find(task => task.id === this.selectedTaskId) || null; }
   /** 读取失败时不继续展示过期的完成进度。 */

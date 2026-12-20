@@ -1066,6 +1066,71 @@ namespace WarehouseManagement.StockTasks
             return stock;
         }
 
+        /// <summary>在同一事务内补录密集架库位及实物记录，不生成设备任务。</summary>
+        /// <param name="input">已经完成的人工放入或取走操作。</param>
+        [Authorize(Roles = "admin")]
+        [UnitOfWork(true)]
+        public virtual async Task AdjustManualInventoryAsync(ManualInventoryAdjustmentInput input)
+        {
+            var barcode = input?.MaterialBarcode?.Trim();
+            var cellCode = input?.CellCode?.Trim();
+            if (string.IsNullOrEmpty(barcode) || string.IsNullOrEmpty(cellCode) || input?.IsStockIn == null)
+                throw new UserFriendlyException("请填写完整物料条码、库位并选择补录方向");
+
+            var cell = await _cellManager.FindStockCellByCodeAsync(cellCode);
+            if (cell == null || cell.CellType != CellType.Cell || cell.WarehouseId != 1)
+                throw new UserFriendlyException("库位不存在或不属于当前密集架");
+            if (cell.RunStatus != CellRunStatus.Enable)
+                throw new UserFriendlyException("库位不可用或已被任务占用");
+
+            var activeTasks = await _stockTaskRepository.GetListAsync(task =>
+                task.TaskStatus != TaskStatus.Complete && task.TaskStatus != TaskStatus.Cancel &&
+                task.TaskStatus != TaskStatus.ExceptionComplete &&
+                (task.StartCellId == cell.Id || task.EndCellId == cell.Id || task.MaterialBoxBarcode == barcode));
+            if (activeTasks.Count > 0)
+                throw new UserFriendlyException("该库位或物料有未完成任务，暂不能补录");
+
+            var boxes = await _materialBoxRepository.GetListAsync(box => box.MaterialBoxBarcode == barcode || box.CellId == cell.Id);
+            var relatedCells = await _cellRepository.GetListAsync(other => other.Id != cell.Id && other.MaterialCode == barcode);
+            if (relatedCells.Count > 0)
+                throw new UserFriendlyException("该实物条码已绑定到其他库位，请核对库存");
+
+            MaterialBox materialBox;
+            if (input.IsStockIn.Value)
+            {
+                cell.EnsureCanStockIn();
+                if (cell.CellStatus != CellStatus.Nohave || boxes.Any(box => box.CellId > 0))
+                    throw new UserFriendlyException("库位或物料已有库存绑定，请核对后再补录");
+                if (boxes.Count != 1 || !string.Equals(boxes[0].MaterialBoxBarcode, barcode, StringComparison.Ordinal))
+                    throw new UserFriendlyException("物料条码须已在 WMS 登记且记录唯一");
+
+                materialBox = boxes[0];
+                if (string.IsNullOrWhiteSpace(materialBox.CellModel) ||
+                    !string.Equals(materialBox.CellModel.Trim(), cell.CellModel?.Trim(), StringComparison.Ordinal))
+                    throw new UserFriendlyException("库位规格与物料规格不一致");
+
+                await _cellManager.SetMaterialCodeAsync(cell.Id, barcode);
+                await _cellManager.SetAsStockInAsync(cell.Id);
+                materialBox.SetCell(cell.Id);
+            }
+            else
+            {
+                cell.EnsureCanStockOut();
+                var boundBoxes = boxes.Where(box => box.CellId > 0).ToList();
+                if (cell.CellStatus != CellStatus.Have || !string.Equals(cell.MaterialCode, barcode, StringComparison.Ordinal) ||
+                    boundBoxes.Count != 1 || boundBoxes[0].CellId != cell.Id ||
+                    !string.Equals(boundBoxes[0].MaterialBoxBarcode, barcode, StringComparison.Ordinal))
+                    throw new UserFriendlyException("实物条码与库位的在库记录不一致，请核对后再补录");
+
+                materialBox = boundBoxes[0];
+                await _cellManager.SetMaterialCodeAsync(cell.Id, null);
+                await _cellManager.SetAsStockOutAsync(cell.Id);
+                materialBox.SetStockOut(false);
+            }
+
+            await _materialBoxRepository.UpdateAsync(materialBox);
+        }
+
         /// <summary>在同一事务中创建取样任务并占用指定窗口，提交后再下发 WCS。</summary>
         private async Task<StockTaskDto> DispatchToRequestedStationAsync(MaterialBox box, string stationCode)
         {

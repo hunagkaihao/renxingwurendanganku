@@ -278,6 +278,16 @@ export async function dispatchSampleOut(barcode: string, cellCode: string, cance
     return sampleTask(response.data);
 }
 
+/** 提交实物已放入或取走的密集架库存补录，保留完整条码。 */
+export async function adjustManualInventory(barcode: string, cellCode: string, isStockIn: boolean): Promise<void> {
+    const materialBarcode = sampleBarcode(barcode);
+    const location = cellCode.trim();
+    if (!materialBarcode || !location) throw new Error('请输入完整物料条码和密集架库位。');
+    await Ajax.post('/api/StockTasks/manualInventoryAdjustment', {
+        materialBarcode, cellCode: location, isStockIn
+    }, requestConfig());
+}
+
 /** 按真实 WMS 任务 ID 请求开门，204 只代表请求成功，不代表设备已打开。 */
 export async function authorizeSampleDoor(taskId: number, cancelToken?: CancelToken): Promise<void> {
     if (!Number.isInteger(taskId) || taskId <= 0) throw new Error('请选择有效任务。');

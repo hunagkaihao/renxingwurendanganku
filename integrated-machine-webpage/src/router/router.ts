@@ -167,6 +167,13 @@ export const userregister = {
     },
     component: () => import('../views/client/terminal-register.vue')
 };
+// 留样和取样共用的管理员库存补录页。
+const manualInventory = {
+    path: '/manual-inventory',
+    name: 'manual-inventory',
+    meta: { title: '物料补录' },
+    component: () => import('../views/business/manual-inventory.vue')
+};
 export const checktask = {
     path: '/checktask',
     name: 'checktask',
@@ -259,6 +266,7 @@ export const routers = [
     stockout,
     batin,
     userregister,
+    manualInventory,
     checktask,
     ...appRouters,
     otherRouters

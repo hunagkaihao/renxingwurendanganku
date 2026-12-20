@@ -111,6 +111,11 @@ namespace WarehouseManagement.StockTasks
         /// <param name="input">客户端出库请求</param>
         /// <returns></returns>
         Task<StockTaskDto> ClientOutCell(ClientOutCellInput input);
+
+        /// <summary>管理员按已经发生的实物操作补录密集架库存。</summary>
+        /// <param name="input">实物条码、密集架库位及补录方向。</param>
+        Task AdjustManualInventoryAsync(ManualInventoryAdjustmentInput input);
+
         /// <summary>
         /// 获取出入库任务
         /// </summary>
