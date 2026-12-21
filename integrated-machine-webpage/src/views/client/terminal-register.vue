@@ -34,7 +34,7 @@
               <label for="new-person-confirm">确认初始密码</label>
               <input id="new-person-confirm" v-model="confirmPassword" type="password" required autocomplete="new-password" :disabled="busy">
               <fieldset class="registration-roles" :disabled="busy"><legend>分配角色（至少一个）</legend>
-                <label v-for="role in roles" :key="role.id"><input v-model="newUser.roleNames" type="checkbox" :value="role.name"> {{ role.name }}</label>
+                <label v-for="role in roles" :key="role.id"><input v-model="newUser.roleNames" type="checkbox" :value="role.name"> {{ roleLabel(role.name) }}</label>
                 <p v-if="!roles.length">没有可选角色，请检查角色配置和管理员权限。</p>
               </fieldset>
               <button type="submit" class="sample-login-submit" :disabled="busy || !roles.length">{{ busy ? '正在处理…' : '创建账号并继续录入' }}</button>
@@ -315,6 +315,13 @@ export default class TerminalRegister extends AbpBase {
       this.successMessage = `${name} ${number} 已删除。`;
     } catch (error) { this.reportError(error); }
     finally { this.busy = false; }
+  }
+
+  /** 显示一体机内置角色的中文名称，自定义角色沿用 WMS 返回的名称。 */
+  roleLabel(name: string): string {
+    if (name === 'admin') return '管理员';
+    if (name === 'user') return '普通用户';
+    return name;
   }
 
   /** 新增账号前加载可分配角色，不假定某个业务角色必然存在。 */
