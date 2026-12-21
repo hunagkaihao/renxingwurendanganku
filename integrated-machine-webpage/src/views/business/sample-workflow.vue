@@ -26,57 +26,58 @@
 
       <section class="workflow-panel">
         <h2>{{ direction === 'in' ? '扫码留样' : '选择取样样品' }}</h2>
-        <form class="workflow-form sample-submit-form"
-          @submit.prevent="submit">
-          <label v-if="direction === 'in'">留样柜门（选填）
-            <select id="sample-in-station" v-model="stationCode" :disabled="submitting || wmsOnly">
-              <option value="">自动分配</option>
-              <option v-for="window in configuredStationWindows" :key="window.code" :value="window.code">
-                {{ window.number }} 号窗口（{{ window.code }}）
-              </option>
-            </select>
-          </label>
-          <label v-if="direction === 'in'">留样类型
-            <select v-model="inboundCellModel" :disabled="submitting || wmsOnly">
-              <option value="">智慧实验室校验</option>
-              <option value="ML">膜料</option>
-              <option value="LL">粒料</option>
-            </select>
-          </label>
-          <div class="barcode-field">
-            <label for="sample-barcode">完整物料条码</label>
-            <div class="barcode-input" :class="{ 'has-clear-button': direction === 'in' && barcode }">
-              <input id="sample-barcode" ref="barcode" :value="barcode" autocomplete="off" autocapitalize="off"
-                autocorrect="off" :spellcheck="false" :disabled="submitting || wmsOnly"
-                @input="readBarcodeInput" @click.stop="keyboardField = 'barcode'" @keydown.enter="submitScannedBarcode"
-                :placeholder="direction === 'in' ? '请扫描或输入完整实物条码' : '扫描条码，或在下方选择在库样品'" />
-              <button v-if="direction === 'in' && barcode" type="button" class="clear-barcode-button"
-                aria-label="清空物料条码" :disabled="submitting || wmsOnly" @click.stop="clearBarcode">
-                <Icon type="md-close" size="20" aria-hidden="true" />
-              </button>
+        <form class="sample-submit-form" @submit.prevent="submit">
+          <div class="workflow-form sample-submit-fields">
+            <label v-if="direction === 'in'">留样柜门（选填）
+              <select id="sample-in-station" v-model="stationCode" :disabled="submitting || wmsOnly">
+                <option value="">自动分配</option>
+                <option v-for="window in configuredStationWindows" :key="window.code" :value="window.code">
+                  {{ window.number }} 号窗口（{{ window.code }}）
+                </option>
+              </select>
+            </label>
+            <label v-if="direction === 'in'">留样类型
+              <select v-model="inboundCellModel" :disabled="submitting || wmsOnly">
+                <option value="">智慧实验室校验</option>
+                <option value="ML">膜料</option>
+                <option value="LL">粒料</option>
+              </select>
+            </label>
+            <div class="barcode-field">
+              <label for="sample-barcode">完整物料条码</label>
+              <div class="barcode-input" :class="{ 'has-clear-button': direction === 'in' && barcode }">
+                <input id="sample-barcode" ref="barcode" :value="barcode" autocomplete="off" autocapitalize="off"
+                  autocorrect="off" :spellcheck="false" :disabled="submitting || wmsOnly"
+                  @input="readBarcodeInput" @click.stop="keyboardField = 'barcode'" @keydown.enter="submitScannedBarcode"
+                  :placeholder="direction === 'in' ? '请扫描或输入完整实物条码' : '扫描条码，或在下方选择在库样品'" />
+                <button v-if="direction === 'in' && barcode" type="button" class="clear-barcode-button"
+                  aria-label="清空物料条码" :disabled="submitting || wmsOnly" @click.stop="clearBarcode">
+                  <Icon type="md-close" size="20" aria-hidden="true" />
+                </button>
+              </div>
             </div>
+            <label v-if="direction === 'out'">库位（选填，列-面-层-节-位）
+              <input id="sample-cell" ref="cellCode" v-model="cellCode" autocomplete="off" :disabled="submitting || wmsOnly"
+                @click.stop="keyboardField = 'cellCode'" placeholder="例如 1-2-3-1-2" />
+            </label>
+            <label v-if="direction === 'out'">取样窗口（选填）
+              <select id="sample-out-station" v-model="stationCode" :disabled="submitting || wmsOnly">
+                <option value="">自动分配</option>
+                <option v-for="window in configuredStationWindows" :key="window.code" :value="window.code">
+                  {{ window.number }} 号窗口（{{ window.code }}）
+                </option>
+              </select>
+            </label>
+            <label class="priority-field">任务优先级
+              <select v-model="taskPriority" :disabled="submitting || wmsOnly">
+                <option value="normal">普通任务</option>
+                <option value="urgent">紧急任务</option>
+              </select>
+            </label>
+            <button type="submit" data-testid="submit-sample" :disabled="submitting || wmsOnly || !tasksFresh">
+              {{ submitting ? '正在提交…' : (direction === 'in' ? '预约并开门' : '下发取样任务') }}
+            </button>
           </div>
-          <label v-if="direction === 'out'">库位（选填，列-面-层-节-位）
-            <input id="sample-cell" ref="cellCode" v-model="cellCode" autocomplete="off" :disabled="submitting || wmsOnly"
-              @click.stop="keyboardField = 'cellCode'" placeholder="例如 1-2-3-1-2" />
-          </label>
-          <label v-if="direction === 'out'">取样窗口（选填）
-            <select id="sample-out-station" v-model="stationCode" :disabled="submitting || wmsOnly">
-              <option value="">自动分配</option>
-              <option v-for="window in configuredStationWindows" :key="window.code" :value="window.code">
-                {{ window.number }} 号窗口（{{ window.code }}）
-              </option>
-            </select>
-          </label>
-          <label>任务优先级
-            <select v-model="taskPriority" :disabled="submitting || wmsOnly">
-              <option value="normal">普通任务</option>
-              <option value="urgent">紧急任务</option>
-            </select>
-          </label>
-          <button type="submit" data-testid="submit-sample" :disabled="submitting || wmsOnly || !tasksFresh">
-            {{ submitting ? '正在提交…' : (direction === 'in' ? '预约并开门' : '下发取样任务') }}
-          </button>
           <fieldset v-if="direction === 'in'" class="retention-rack" :disabled="submitting || wmsOnly">
             <legend>货架库位（选填）</legend>
             <div class="retention-rack-options">
@@ -943,15 +944,15 @@ export default class SampleWorkflow extends AbpBase {
 .workflow-panel { padding: 20px 24px; border: 1px solid #aab9cc; border-radius: 16px; background: #f7f9fc; min-width: 0; }
 .workflow-panel h2 { margin-bottom: 12px; font-size: 20px; }.workflow-section-title { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .workflow-form { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 16px; }.workflow-form label { display: grid; gap: 7px; flex: 1 1 260px; }
-@media (min-width: 800px) {
-  .sample-submit-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, .65fr) max-content; }
-  .sample-submit-form label, .sample-submit-form input, .sample-submit-form select { min-width: 0; }
-  .sample-submit-form button { min-height: 46px; white-space: nowrap; }
-}
-.retention-rack { grid-column: 1 / -1; flex: 1 1 100%; min-width: 0; margin: 0; padding: 0; border: 0; }
+.sample-submit-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.sample-submit-fields > label { flex: 1 1 172px; min-width: 0; }
+.sample-submit-fields > .barcode-field { flex: 2 1 290px; }
+.sample-submit-fields > .priority-field { flex: 1 1 135px; }
+.sample-submit-fields > button { min-height: 46px; white-space: nowrap; }
+.retention-rack { min-width: 0; margin: 0; padding: 0; border: 0; }
 .retention-rack legend { margin-bottom: 8px; }
-.retention-rack-options { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
-.retention-rack-options label { min-width: 0; }
+.retention-rack-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 12px; }
+.retention-rack-options label { display: grid; gap: 7px; min-width: 0; }
 input, select { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid #8ca3be; border-radius: 8px; font: inherit; color: #243c58; background: white; }
 button { min-height: 44px; padding: 9px 17px; border: 1px solid #7396c2; border-radius: 8px; font: inherit; background: #e3edf9; color: #214c83; cursor: pointer; touch-action: manipulation; }
 button[type='submit'] { background: #2465b2; color: white; }button:disabled { cursor: default; opacity: .55; }button:focus, input:focus, select:focus { outline: 3px solid #98b9e7; outline-offset: 2px; }
