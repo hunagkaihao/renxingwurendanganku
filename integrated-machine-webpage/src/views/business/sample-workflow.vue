@@ -26,7 +26,7 @@
 
       <section class="workflow-panel">
         <h2>{{ direction === 'in' ? '扫码留样' : '选择取样样品' }}</h2>
-        <form class="workflow-form" :class="{ 'retention-form': direction === 'in' }"
+        <form class="workflow-form sample-submit-form"
           @submit.prevent="submit">
           <label v-if="direction === 'in'">留样柜门（选填）
             <select id="sample-in-station" v-model="stationCode" :disabled="submitting || wmsOnly">
@@ -68,6 +68,12 @@
               </option>
             </select>
           </label>
+          <label>任务优先级
+            <select v-model="taskPriority" :disabled="submitting || wmsOnly">
+              <option value="normal">普通任务</option>
+              <option value="urgent">紧急任务</option>
+            </select>
+          </label>
           <button type="submit" data-testid="submit-sample" :disabled="submitting || wmsOnly || !tasksFresh">
             {{ submitting ? '正在提交…' : (direction === 'in' ? '预约并开门' : '下发取样任务') }}
           </button>
@@ -90,6 +96,7 @@
         <TerminalKeyboard v-if="keyboardField && keyboardField !== 'inventoryFilter'"
           :disabled="submitting || wmsOnly" @click.native.stop @type-key="typeKey" />
         <p class="workflow-hint">{{ direction === 'in' ? '留样类型可手选。留空时，提交后由智慧实验室校验条码并识别类型。放入样品并关好柜门后自动下发入库。' : '物料条码与库位至少填写一个；同时填写时必须对应同一实物。' }}</p>
+        <p v-if="taskPriority === 'urgent'" class="workflow-hint">紧急任务将在当前执行任务结束后优先执行。</p>
         <p v-if="actionError" class="workflow-error" role="alert" data-testid="action-error">{{ actionError }}</p>
         <p v-if="notice" class="workflow-notice" role="status">{{ notice }}</p>
       </section>
@@ -239,6 +246,8 @@ export default class SampleWorkflow extends AbpBase {
   @Prop({ type: String, required: true }) direction!: 'in' | 'out';
   /** 沿用仅 WMS 模式的设备隔离，查询仍使用当前接口。 */
   wmsOnly = AppConsts.wmsOnly;
+  /** 本次提交的优先级，任务受理后恢复普通。 */
+  taskPriority: 'normal' | 'urgent' = 'normal';
   /** 原样保存扫码输入，仅提交时去除前后空白。 */
   barcode = '';
   /** 手选留样类型，空值表示由智慧实验室在提交时校验。 */
@@ -769,6 +778,7 @@ export default class SampleWorkflow extends AbpBase {
       this.wmsOnly || !this.tasksFresh || !this.alive) return;
     this.submitting = true; this.actionError = ''; this.notice = '';
     const barcode = sampleBarcode(this.barcode);
+    const isUrgent = this.taskPriority === 'urgent';
     let reservationRequested = false;
     try {
       const duplicate = this.direction === 'out' ? this.findActiveSampleOut(barcode, this.cellCode) :
@@ -779,14 +789,14 @@ export default class SampleWorkflow extends AbpBase {
         if (this.inboundCellParts[0] && !this.inboundCellCode)
           throw new Error('请选择完整且符合留样类型的货架库位，或将列切换为自动分配。');
         reservationRequested = true;
-        const task = await beginSampleDeposit(this.barcode, this.inboundCellModel, this.stationCode, this.inboundCellCode, this.cancellation!.token);
+        const task = await beginSampleDeposit(this.barcode, this.inboundCellModel, this.stationCode, this.inboundCellCode, this.cancellation!.token, isUrgent);
         if (!this.alive) return;
         this.tasks = [task, ...this.tasks.filter(item => item.id !== task.id)];
         this.selectedTaskId = task.id;
         this.notice = '已预约柜门 ' + task.startCellCode + '，等待柜门打开。';
       }
       else {
-        const task = await dispatchSampleOut(barcode, this.cellCode, this.cancellation!.token, this.stationCode);
+        const task = await dispatchSampleOut(barcode, this.cellCode, this.cancellation!.token, this.stationCode, isUrgent);
         if (!this.alive) return;
         this.tasks = [task, ...this.tasks.filter(item => item.id !== task.id)];
         this.selectedTaskId = task.id;
@@ -796,6 +806,7 @@ export default class SampleWorkflow extends AbpBase {
       }
       if (!this.alive) return;
       this.stationCode = '';
+      this.taskPriority = 'normal';
       if (this.direction === 'in') {
         this.awaitingBarcode = barcode;
         this.barcode = '';
@@ -933,9 +944,9 @@ export default class SampleWorkflow extends AbpBase {
 .workflow-panel h2 { margin-bottom: 12px; font-size: 20px; }.workflow-section-title { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .workflow-form { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 16px; }.workflow-form label { display: grid; gap: 7px; flex: 1 1 260px; }
 @media (min-width: 800px) {
-  .retention-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) max-content; }
-  .retention-form label, .retention-form input, .retention-form select { min-width: 0; }
-  .retention-form button { min-height: 46px; white-space: nowrap; }
+  .sample-submit-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, .65fr) max-content; }
+  .sample-submit-form label, .sample-submit-form input, .sample-submit-form select { min-width: 0; }
+  .sample-submit-form button { min-height: 46px; white-space: nowrap; }
 }
 .retention-rack { grid-column: 1 / -1; flex: 1 1 100%; min-width: 0; margin: 0; padding: 0; border: 0; }
 .retention-rack legend { margin-bottom: 8px; }

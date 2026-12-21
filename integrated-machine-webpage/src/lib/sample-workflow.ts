@@ -263,11 +263,12 @@ export async function dispatchSampleIn(barcode: string, cancelToken?: CancelToke
 }
 
 /** 预留留样点位并请求开门，留空类型时由 WMS 校验完整扫码值。 */
-export async function beginSampleDeposit(barcode: string, model: 'ML' | 'LL' | '', startStationCode: string, endCellCode: string, cancelToken?: CancelToken): Promise<SampleTask> {
+export async function beginSampleDeposit(barcode: string, model: 'ML' | 'LL' | '', startStationCode: string, endCellCode: string, cancelToken?: CancelToken, isUrgent = false): Promise<SampleTask> {
     const query = new URLSearchParams({ materialBoxBarcode: model ? sampleBarcode(barcode) : barcode });
     if (model) query.set('cellModel', model);
     if (startStationCode) query.set('startStationCode', startStationCode);
     if (endCellCode.trim()) query.set('endCellCode', endCellCode.trim());
+    if (isUrgent) query.set('isUrgent', 'true');
     const response = await Ajax.post('/api/StockTasks/sampleDeposit/begin?' + query.toString(), {}, requestConfig(cancelToken));
     return sampleTask(response.data);
 }
@@ -294,12 +295,12 @@ export async function openReservedSampleDoor(taskId: number, doorCode: string, c
 }
 
 /** 普通取样按条码或库位定位，可指定取样窗口，留空时由 WMS 自动分配。 */
-export async function dispatchSampleOut(barcode: string, cellCode: string, cancelToken?: CancelToken, endStationCode: string = ''): Promise<SampleTask> {
+export async function dispatchSampleOut(barcode: string, cellCode: string, cancelToken?: CancelToken, endStationCode: string = '', isUrgent = false): Promise<SampleTask> {
     const materialBarcode = sampleBarcode(barcode);
     const location = cellCode.trim();
     if (!materialBarcode && !location) throw new Error('请输入物料条码、库位，或从在库样品中选择。');
     const response = await Ajax.post('/api/StockTasks/clientOutCell', {
-        materialBarcode, cellCode: location, ...(endStationCode ? { endStationCode } : {})
+        materialBarcode, cellCode: location, ...(endStationCode ? { endStationCode } : {}), ...(isUrgent ? { isUrgent } : {})
     }, requestConfig(cancelToken));
     return sampleTask(response.data);
 }

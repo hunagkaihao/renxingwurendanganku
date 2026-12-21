@@ -149,7 +149,7 @@ namespace Wcs.Jobs.JobCmds
                     }
                 }
 
-                if (JudgeResult)
+                if (JudgeResult && _redisClient.GetStringValue(WcsConsts.DispatchUrgentQueueActive) != "1")
                 {
                     // 同批订单可能已入队，但尚未转换为调度任务，仍应留给后续出库任务回零。
                     var queuedOrders = _orderManager.GetAllDispatchOrdersToDoWithTypeAsync(EnumDispatchOrderType.StockOut)

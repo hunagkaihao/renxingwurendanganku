@@ -268,6 +268,7 @@ public class DispatchCoreJob : IHostedService, IDisposable
     {
         await Task.Run(async () =>
         {
+            bool? publishedUrgentQueue = null;
             while (true)
             {
                 if (mCancelToken.IsCancellationRequested)
@@ -288,11 +289,13 @@ public class DispatchCoreJob : IHostedService, IDisposable
 
                 //[1]
                 //查询新的订单，转换成调度任务后保存
-                await OrderToTask().ConfigureAwait(false);
+                var queuedOrders = await _orderManager.GetAllDispatchOrdersToDoAsync().ConfigureAwait(false);
+                bool urgentPending = queuedOrders?.Any(order => order.Priority >= DispatchExecutionQueue.UrgentPriority) == true;
+                await OrderToTask(queuedOrders, urgentPending).ConfigureAwait(false);
                 //将新增的调度任务分解成Jobs并保存，即使没有加载新的任务，也执行，防止前一次Job创建出现错误导致有些Job没有创建出来    
-                int num = await TaskToJobs().ConfigureAwait(false);
+                urgentPending |= await TaskToJobs().ConfigureAwait(false);
                 //当新增了Job时，将新增的任务和Jobs加载到内存，并对调度任务进行重新排序，新加载的task以及第一个Job状态为WaitingDo
-                if (num > 0) await LoadAndSortTask().ConfigureAwait(false);
+                urgentPending |= await LoadAndSortTask().ConfigureAwait(false);
 
                 //[2]
                 //没有任务，返回
@@ -301,8 +304,34 @@ public class DispatchCoreJob : IHostedService, IDisposable
                     await _errorManager.RemoveAllErrInfoOfDispatchSvrAsync().ConfigureAwait(false);
                     continue;
                 }
-                //若调度任务数量超过最大处理量时，多余的任务暂时不处理，防止太多无效的操作
-                int handlingNum = mTaskIdSequence.Count > mMaxTaskHandlingNum ? mMaxTaskHandlingNum : mTaskIdSequence.Count;
+                var loadedTasks = TaskDic.Values.ToArray();
+                bool urgentQueue = DispatchExecutionQueue.UsesUrgentQueue(loadedTasks, urgentPending);
+                var resourceOwners = new HashSet<int>();
+                if (urgentQueue)
+                {
+                    var nodes = await _nodeManager.GetAllNodesAsync().ConfigureAwait(false);
+                    if (nodes == null)
+                        continue;
+                    resourceOwners.UnionWith(nodes.Values.Where(node => node.NodeState == EnumDispatchNodeState.Working)
+                        .Select(node => node.TaskIdOwnIt));
+                }
+                var executingIds = DispatchExecutionQueue.Select(loadedTasks, resourceOwners, mMaxTaskHandlingNum, urgentPending);
+                int handlingNum = executingIds.Length;
+                if (handlingNum == 0)
+                    continue;
+
+                // 紧急调度期间，作业判断只观察本轮实际参与执行的任务。
+                if (publishedUrgentQueue != urgentQueue)
+                {
+                    _ecsRedisClient.SetStringValue(WcsConsts.DispatchUrgentQueueActive, urgentQueue ? "1" : "0");
+                    _ecsRedisClient.SetStringValue(WcsConsts.DispatchTasksDoing, JsonConvert.SerializeObject(TaskDic));
+                    publishedUrgentQueue = urgentQueue;
+                }
+                if (urgentQueue)
+                {
+                    var visibleTasks = executingIds.ToDictionary(id => id, id => TaskDic[id]);
+                    _ecsRedisClient.SetStringValue(WcsConsts.DispatchTasksDoing, JsonConvert.SerializeObject(visibleTasks));
+                }
 
                 //[3]
                 //按照顺序为每个JobWorker分配资源
@@ -318,7 +347,7 @@ public class DispatchCoreJob : IHostedService, IDisposable
                         await _errorManager.UpdateErrInfoOfDispatchSvrAsync($"AllocateResource.{i}", "未配置节点资源").ConfigureAwait(false);
                         continue;
                     }
-                    int taskId = mTaskIdSequence[i];
+                    int taskId = executingIds[i];
                     allocRslts[i] = await AllocateResource(taskId, nodeDic).ConfigureAwait(false);
                     if (!string.IsNullOrEmpty(allocRslts[i].ErrInfo))
                     {
@@ -337,9 +366,9 @@ public class DispatchCoreJob : IHostedService, IDisposable
                 Task[] ts = new Task[handlingNum];
                 for (int i = 0; i < handlingNum; i++)
                 {
-                    if (!mWorkerDic.ContainsKey(mTaskIdSequence[i]))
+                    if (!mWorkerDic.ContainsKey(executingIds[i]))
                         continue;
-                    ts[i] = mWorkerDic[mTaskIdSequence[i]].Execute();
+                    ts[i] = mWorkerDic[executingIds[i]].Execute();
                 }
                 Task.WaitAll(ts);
 
@@ -348,7 +377,7 @@ public class DispatchCoreJob : IHostedService, IDisposable
                 Task<string>[] tasks = new Task<string>[handlingNum];
                 for (int i = 0; i < handlingNum; i++)
                 {
-                    tasks[i] = UpdateStateAndToNextJob(mTaskIdSequence[i]);
+                    tasks[i] = UpdateStateAndToNextJob(executingIds[i]);
                 }
                 Task.WaitAll(tasks);
 
@@ -386,6 +415,9 @@ public class DispatchCoreJob : IHostedService, IDisposable
         List<int> taskIdsToRemove = new List<int>();
         foreach (var task in tasks)
         {
+            // 尚未载入的任务交由转换与载入流程恢复，避免重启后被误认为已入执行队列。
+            if (task.State is EnumDispatchTaskState.Created or EnumDispatchTaskState.ToJobs)
+                continue;
             List<DispatchJob> jobs = await _jobManager.GetAllJobsOfTaskAsync(task.Id).ConfigureAwait(false);
             if (jobs == null || jobs.Count == 0) //没有jobs的Task不做处理，待删除
             {
@@ -481,46 +513,38 @@ public class DispatchCoreJob : IHostedService, IDisposable
     /// <summary>
     /// 查询新增的调度订单，转换成调度任务并保存，被转换的订单状态=>Readed，新生成的调度任务状态=>Created
     /// </summary>
-    /// <returns>下载的调度任务数量</returns>
-    private async Task<int> OrderToTask()
+    /// <param name="orders">本轮查询的待执行订单，已按优先级和创建顺序排列。</param>
+    /// <param name="urgentOrderPending">是否有需要跨任务类型优先载入的紧急订单。</param>
+    /// <returns>下载的调度任务数量。</returns>
+    private async Task<int> OrderToTask(List<DispatchOrder> orders, bool urgentOrderPending)
     {
-        List<DispatchOrder> orders = null;
+        if (orders == null || orders.Count == 0)
+            return 0;
         string strategy = _options.Value.DiaptchStrategy;
-        if (strategy == "Mix") //各种任务类型混合执行
-        {
-            //查询新增的的调度任务
-            orders = await _orderManager.GetAllDispatchOrdersToDoAsync().ConfigureAwait(false);
-        }
-        else if (strategy == "Apart") //任务类型分开执行
-        {
-            if (TaskDic.Count == 0) //当前没有任务在执行，则寻找第一个需要执行的任务的类型，并查询该类型的所有订单
-            {
-                DispatchOrder order = await _orderManager.GetFirstDispatchOrderToDoAsync().ConfigureAwait(false);
-                if (order == null)
-                    return 0;
-                orders = await _orderManager.GetAllDispatchOrdersToDoWithTypeAsync(order.OrderType).ConfigureAwait(false);
-            }
-            else //当前存在执行任务，根据执行任务类型查询订单
-            {
-                string orderCode = TaskDic.First().Value.OrderCode;
-                DispatchOrder order = await _orderManager.GetDispatchOrderByOrderCodeAsync(orderCode).ConfigureAwait(false);
-                if (order == null)
-                {
-                    _errorManager.UpdateErrInfoOfDispatchSvr("OrderToTask", $"当前正在执行的第一个任务对应订单号为{orderCode}，但根据此订单号，查询不到订单信息");
-                    return 0;
-                }
-                orders = await _orderManager.GetAllDispatchOrdersToDoWithTypeAsync(order.OrderType).ConfigureAwait(false);
-            }
-        }
-        else
+        if (strategy != "Mix" && strategy != "Apart")
         {
             _errorManager.UpdateErrInfoOfDispatchSvr("OrderToTask", $"调度策略设置错误，当前为{strategy}，应为Mix或Apart");
             return 0;
         }
-
-
-        if (orders == null || orders.Count == 0)   //没有新增的订单
+        if (urgentOrderPending)
+        {
+            orders = orders.Where(order => order.Priority >= DispatchExecutionQueue.UrgentPriority).ToList();
+        }
+        else if (DispatchExecutionQueue.UsesUrgentQueue(TaskDic.Values, false))
+        {
             return 0;
+        }
+        else if (strategy == "Apart")
+        {
+            var first = TaskDic.Count == 0 ? orders[0]
+                : await _orderManager.GetDispatchOrderByOrderCodeAsync(TaskDic.First().Value.OrderCode).ConfigureAwait(false);
+            if (first == null)
+            {
+                _errorManager.UpdateErrInfoOfDispatchSvr("OrderToTask", "当前批次对应的订单不存在，无法载入同类型订单");
+                return 0;
+            }
+            orders = orders.Where(order => order.OrderType == first.OrderType).ToList();
+        }
 
         int numLoaded = 0;
         foreach (DispatchOrder o in orders)
@@ -544,44 +568,44 @@ public class DispatchCoreJob : IHostedService, IDisposable
     /// <summary>
     /// 将新增的调度任务转换成jobs，并保存，被转换的调度任务状态=>ToJobs，新增的Job状态=>Created
     /// </summary>
-    /// <returns>成功转换成Jobs并保存jobs的调度任务数量</returns>
-    private async Task<int> TaskToJobs()
+    /// <returns>本轮是否发现待转换成作业的紧急任务。</returns>
+    private async Task<bool> TaskToJobs()
     {
         List<DispatchTask> tasks = await _taskManager.GetDispatchTasksWithStateAsync(EnumDispatchTaskState.Created).ConfigureAwait(false);
         if (tasks == null || tasks.Count == 0)
-            return 0;
+            return false;
 
-        int taskNumToJobs = 0;
-        foreach (var t in tasks)
+        bool urgentPending = tasks.Any(task => task.Priority >= DispatchExecutionQueue.UrgentPriority);
+        foreach (var t in tasks.OrderByDescending(task => task.Priority).ThenBy(task => task.Id))
         {
             bool ret = await TaskToJobsAndSaveAsync(t).ConfigureAwait(false);
             if (ret == false)
             {
                 _errorManager.UpdateErrInfoOfDispatchSvr("TaskToJobs", $"Id为{t.Id}的调度任务转换成Jobs并保存失败，具体信息请查看错误日志");
-                return taskNumToJobs;
+                return urgentPending;
             }
             string info = $"调度任务{t.Id}（对应订单{t.OrderCode}，起点{t.StartNode}，终点{t.EndNode}，物料载体码{t.PlateCode}，过程{t.ProcessId}，优先级{t.Priority}），已成功分解出Jobs";
             _logger.Info(info);
-            ++taskNumToJobs;
         }
 
         _errorManager.RemoveErrInfoOfDispatchSvr("TaskToJobs"); //没有发生错误，删除该错误标记
 
-        return taskNumToJobs;
+        return urgentPending;
     }
 
     /// <summary>
     /// 载入新增的调度任务和Jobs，并重新排序，载入后的调度任务状态=>WaitingDo，载入后的第一个Job状态=>WaitingDo，其余为Created
     /// </summary>
-    /// <returns></returns>
-    private async Task LoadAndSortTask()
+    /// <returns>本轮是否发现待载入的紧急任务。</returns>
+    private async Task<bool> LoadAndSortTask()
     {
         var tasks = await _taskManager.GetDispatchTasksWithStateAsync(EnumDispatchTaskState.ToJobs).ConfigureAwait(false);
         if (tasks == null || tasks.Count == 0)  //没有可以下载的任务
-            return;
+            return false;
 
+        bool urgentPending = tasks.Any(task => task.Priority >= DispatchExecutionQueue.UrgentPriority);
         int numLoaded = 0;
-        foreach (var t in tasks)
+        foreach (var t in tasks.OrderByDescending(task => task.Priority).ThenBy(task => task.Id))
         {
             if (TaskDic.Keys.Contains(t.Id)) //调度任务已经加载
             {
@@ -670,7 +694,7 @@ public class DispatchCoreJob : IHostedService, IDisposable
             _errorManager.RemoveErrInfoOfDispatchSvr("LoadAndSortTask");
 
         if (numLoaded == 0)   //没有载入新调度任务，不需要再进行排序
-            return;
+            return urgentPending;
 
         //重新排序
         //mTaskIdSequence = await _dispatchStrategy.SortDispatchTasks(mTaskDic.Keys.ToList()).ConfigureAwait(false);
@@ -687,6 +711,7 @@ public class DispatchCoreJob : IHostedService, IDisposable
         {
             TaskDicAdd(temp[id]);
         }
+        return urgentPending;
     }
 
     /// <summary>
@@ -723,6 +748,7 @@ public class DispatchCoreJob : IHostedService, IDisposable
             bool? r = await _taskManager.UpdateDispatchTaskStateAsync(taskId, EnumDispatchTaskState.Doing).ConfigureAwait(false);
             if (r != true)
                 return $"调度任务{taskId}更改状态为Doing失败";
+            TaskDic[taskId].State = EnumDispatchTaskState.Doing;
             //通知WMS订单开始执行
             //1.盘点任务
             if (jobInWorker.ProcessId == 17)

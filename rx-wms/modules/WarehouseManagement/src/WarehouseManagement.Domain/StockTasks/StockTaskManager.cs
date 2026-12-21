@@ -639,7 +639,7 @@ namespace WarehouseManagement.StockTasks
                         startNode.Code,
                         endNode.Code,
                         ToWcsTaskType(stockTask.TaskTypeCode),
-                        1,
+                        stockTask.TaskLevel == StockTask.UrgentLevel ? 2 : 1,
                         productType);
                 }
                 else
@@ -804,7 +804,8 @@ namespace WarehouseManagement.StockTasks
         /// <returns></returns>
         /// <exception cref="UserFriendlyException"></exception>
         /// <param name="taskOperator">外部系统展示名称，未指定时记录当前登录账号。</param>
-        public async Task<StockTask> CreateWCSOut(string taskTypeCode, MaterialBox materialBox, string taskOperator = null)
+        /// <param name="isUrgent">为 true 时持久化紧急优先级，供 WCS 建单使用。</param>
+        public async Task<StockTask> CreateWCSOut(string taskTypeCode, MaterialBox materialBox, string taskOperator = null, bool isUrgent = false)
         {
             // 判断物料容器状态
             if (materialBox.CellId == 0)
@@ -825,7 +826,8 @@ namespace WarehouseManagement.StockTasks
                 entity = new StockTask(taskTypeCode, materialBox.MaterialBoxBarcode, startCell.CellCode, startCell.Id)
                 {
                     SampleMaterialCode = materialBox.SmartLabMaterialCode,
-                    TaskOperator = taskOperator ?? _currentUser?.UserName
+                    TaskOperator = taskOperator ?? _currentUser?.UserName,
+                    TaskLevel = isUrgent ? StockTask.UrgentLevel : null
                 };
                 
                 entity = await _stockTaskRepository.InsertAsync(entity, true);

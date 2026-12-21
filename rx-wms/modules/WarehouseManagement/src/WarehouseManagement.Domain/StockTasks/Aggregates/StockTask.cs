@@ -104,9 +104,12 @@ namespace WarehouseManagement.StockTasks.Aggregates
         /// </summary>
         public string TaskEndTime { get; set; }
         /// <summary>
-        /// 任务优先级
+        /// 任务优先级，Urgent 表示紧急，历史空值表示普通。
         /// </summary>
         public string TaskLevel { get; set; }
+
+        /// <summary>紧急任务在现有任务优先级字段中保存的值。</summary>
+        public const string UrgentLevel = "Urgent";
         /// <summary>
         /// 任务备注
         /// </summary>

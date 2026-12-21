@@ -50,6 +50,9 @@ public static class WcsConsts
 
     public const string DispatchTasksDoing = "DispatchSvr.TasksDoing"; //调度系统当前正在执行的调度任务
 
+    /// <summary>值为 1 时，本轮只允许已启动批次或队首紧急任务参与执行。</summary>
+    public const string DispatchUrgentQueueActive = "DispatchSvr.UrgentQueueActive";
+
     public const string NodeType_DoorOpen = "DoorOpen";
     public const string NodeType_LMToZeroPos = "LMToZeroPos";
     public const string NodeType_LMToSafePos = "LMToSafePos";

@@ -55,7 +55,7 @@ namespace WarehouseManagement.StockTasks
         Task<bool> ScanAndDispatchToWCS(string materialBoxBarcode, string cellModel = null, string startStationCode = null, string endCellCode = null);
 
         /// <summary>预约留样位置并请求开门。</summary>
-        Task<StockTaskDto> BeginSampleDeposit(string materialBoxBarcode, string cellModel = null, string startStationCode = null, string endCellCode = null);
+        Task<StockTaskDto> BeginSampleDeposit(string materialBoxBarcode, string cellModel = null, string startStationCode = null, string endCellCode = null, bool isUrgent = false);
 
         /// <summary>按条码查找膜料或粒料类型。</summary>
         Task<string> GetSampleDepositType(string materialBoxBarcode);

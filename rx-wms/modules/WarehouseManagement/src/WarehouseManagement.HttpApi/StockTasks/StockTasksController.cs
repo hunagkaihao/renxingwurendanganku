@@ -136,8 +136,8 @@ namespace WarehouseManagement.StockTasks
         /// <summary>一体机预约留样位置并请求开门。</summary>
         [Authorize]
         [HttpPost("sampleDeposit/begin")]
-        public Task<StockTaskDto> BeginSampleDeposit(string materialBoxBarcode, string cellModel = null, string startStationCode = null, string endCellCode = null) =>
-            _stockTaskAppService.BeginSampleDeposit(materialBoxBarcode, cellModel, startStationCode, endCellCode);
+        public Task<StockTaskDto> BeginSampleDeposit(string materialBoxBarcode, string cellModel = null, string startStationCode = null, string endCellCode = null, bool isUrgent = false) =>
+            _stockTaskAppService.BeginSampleDeposit(materialBoxBarcode, cellModel, startStationCode, endCellCode, isUrgent);
 
         /// <summary>返回当前条码匹配的留样类型。</summary>
         [Authorize]

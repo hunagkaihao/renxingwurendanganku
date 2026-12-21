@@ -581,7 +581,7 @@ namespace WarehouseManagement.StockTasks
 
         /// <summary>无预约时按实物类型选位并建单，首次扫码只登记实物容器。</summary>
         private async Task<StockTask> CreateScannedStockInAsync(string barcode, string requestedModel, MaterialBox box,
-            string stationCode, string targetCode, bool useConfirmedModel = false)
+            string stationCode, string targetCode, bool useConfirmedModel = false, bool isUrgent = false)
         {
             var selectedModel = requestedModel?.Trim().ToUpperInvariant();
             if (!string.IsNullOrEmpty(selectedModel) && !CellManager.UsesRackStorageOrder(selectedModel))
@@ -615,6 +615,8 @@ namespace WarehouseManagement.StockTasks
             task.StartCellCode = station.CellCode;
             task.EndCellId = target.Id;
             task.EndCellCode = target.CellCode;
+            if (isUrgent)
+                task.TaskLevel = StockTask.UrgentLevel;
             return await _stockTaskRepository.UpdateAsync(task, true);
         }
 
@@ -654,8 +656,8 @@ namespace WarehouseManagement.StockTasks
 
         /// <summary>扫码后预约柜门和目标库位，未指定类型时先由智慧实验室校验。</summary>
         [Authorize]
-        public Task<StockTaskDto> BeginSampleDeposit(string materialBoxBarcode, string cellModel = null, string startStationCode = null, string endCellCode = null) =>
-            PrepareSampleDepositDoorAsync(materialBoxBarcode, cellModel, startStationCode, endCellCode, null);
+        public Task<StockTaskDto> BeginSampleDeposit(string materialBoxBarcode, string cellModel = null, string startStationCode = null, string endCellCode = null, bool isUrgent = false) =>
+            PrepareSampleDepositDoorAsync(materialBoxBarcode, cellModel, startStationCode, endCellCode, null, isUrgent);
 
         /// <summary>操作员确认后打开指定预约的柜门。已观察到开门的预约继续等待放料和关门。</summary>
         [Authorize]
@@ -664,7 +666,7 @@ namespace WarehouseManagement.StockTasks
 
         /// <summary>共用扫码预约和已预约柜门的校验、占位与 DB500 开锁。</summary>
         private async Task<StockTaskDto> PrepareSampleDepositDoorAsync(string materialBoxBarcode, string cellModel,
-            string startStationCode, string endCellCode, int? reservedTaskId)
+            string startStationCode, string endCellCode, int? reservedTaskId, bool isUrgent = false)
         {
             var barcode = materialBoxBarcode?.Trim();
             var model = cellModel?.Trim().ToUpperInvariant();
@@ -725,12 +727,17 @@ namespace WarehouseManagement.StockTasks
                         if (laboratorySample != null)
                             box = await SaveSmartLabSampleAsync(barcode, box, laboratorySample);
                         if (task == null)
-                            task = await CreateScannedStockInAsync(barcode, model, box, station, target, useConfirmedModel: true);
+                            task = await CreateScannedStockInAsync(barcode, model, box, station, target, useConfirmedModel: true, isUrgent: isUrgent);
                         else
                         {
                             if (box?.CellModel?.Trim() != model || (!string.IsNullOrEmpty(station) && task.StartCellCode != station) ||
                                 (!string.IsNullOrEmpty(target) && (await _cellManager.FindStockCellByCodeAsync(target))?.Id != task.EndCellId))
                                 throw new UserFriendlyException("条码已有入库预约，请使用一致的留样类型、柜门和目标库位");
+                            if (isUrgent && task.TaskLevel != StockTask.UrgentLevel)
+                            {
+                                task.TaskLevel = StockTask.UrgentLevel;
+                                await _stockTaskRepository.UpdateAsync(task, true);
+                            }
                             if (task.SampleDepositPhase != null)
                             {
                                 await unit.CompleteAsync();
@@ -1051,10 +1058,10 @@ namespace WarehouseManagement.StockTasks
                 throw new UserFriendlyException("同一实物条码出现在多个库位，请核对 WMS 库存");
 
             if (!string.IsNullOrWhiteSpace(input.EndStationCode))
-                return await DispatchToRequestedStationAsync(box, input.EndStationCode.Trim());
+                return await DispatchToRequestedStationAsync(box, input.EndStationCode.Trim(), input.IsUrgent);
 
             //创建任务
-            var stock = await CreateStockOutAsync(new CreateStockOutTaskDto { MaterialBoxId = box.Id });
+            var stock = await CreateStockOutAsync(new CreateStockOutTaskDto { MaterialBoxId = box.Id }, isUrgent: input.IsUrgent);
             if (stock == null)
             {
                 throw new UserFriendlyException(message: "创建任务失败");
@@ -1132,7 +1139,7 @@ namespace WarehouseManagement.StockTasks
         }
 
         /// <summary>在同一事务中创建取样任务并占用指定窗口，提交后再下发 WCS。</summary>
-        private async Task<StockTaskDto> DispatchToRequestedStationAsync(MaterialBox box, string stationCode)
+        private async Task<StockTaskDto> DispatchToRequestedStationAsync(MaterialBox box, string stationCode, bool isUrgent)
         {
             StockTask task;
             StockOrderCreateDto order;
@@ -1143,7 +1150,7 @@ namespace WarehouseManagement.StockTasks
                 if (currentBox.Id != box.Id)
                     throw new UserFriendlyException("样品库位已变更，请刷新库存后重试");
 
-                task = await _stockTaskManagement.CreateWCSOut(TaskType.NPSortStockOut.ToString(), currentBox);
+                task = await _stockTaskManagement.CreateWCSOut(TaskType.NPSortStockOut.ToString(), currentBox, isUrgent: isUrgent);
                 order = await _stockTaskManagement.PrepareWcsStockOrderAsync(task.Id, stationCode);
                 await unitOfWork.CompleteAsync();
             }
@@ -1162,7 +1169,7 @@ namespace WarehouseManagement.StockTasks
         public Task<StockTaskDto> CreateWCSOut(CreateStockOutTaskDto input) => CreateStockOutAsync(input, GetExternalTaskOperator());
 
         /// <summary>创建并下发普通出库，直接对接调用可指定已识别的外部系统名称。</summary>
-        private async Task<StockTaskDto> CreateStockOutAsync(CreateStockOutTaskDto input, string taskOperator = null)
+        private async Task<StockTaskDto> CreateStockOutAsync(CreateStockOutTaskDto input, string taskOperator = null, bool isUrgent = false)
         {
             if (input == null || (input.MaterialBoxId <= 0 && string.IsNullOrWhiteSpace(input.MaterialCode)))
             {
@@ -1191,7 +1198,7 @@ namespace WarehouseManagement.StockTasks
             {
                 stockTask = await _stockTaskManagement.CreateWCSOut(
                     TaskType.NPSortStockOut.ToString(),
-                    materialBoxObj, taskOperator);
+                    materialBoxObj, taskOperator, isUrgent);
                 await unitOfWork.CompleteAsync();
             }
 
