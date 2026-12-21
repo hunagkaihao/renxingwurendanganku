@@ -76,11 +76,21 @@ namespace WarehouseManagement.TaskHiss
         {
             // 获取任务历史表
             var queryable = await _taskHisRepository.GetQueryableAsync();
+            var endTime = input.EndCreationTime;
+            if (endTime == default || endTime.TimeOfDay != TimeSpan.Zero)
+            {
+                queryable = queryable.Where(taskHis => taskHis.CreationTime <= endTime);
+            }
+            else if (endTime < DateTime.MaxValue.Date)
+            {
+                // 日期选择器只发送年月日，以上界次日零点排除次日记录并保留当天的小数秒。
+                var nextDay = endTime.AddDays(1);
+                queryable = queryable.Where(taskHis => taskHis.CreationTime < nextDay);
+            }
 
             // 查询符合条件的数据
             var query = from taskHis in queryable
                         where taskHis.CreationTime >= input.StartCreationTime & 
-                              taskHis.CreationTime <= input.EndCreationTime  & 
                               taskHis.MaterialBarcode.Contains(input.Filter.IsNullOrEmpty() ? "" : input.Filter.Trim()) & 
                               (input.TaskStatus == "All" ? 1 == 1 : taskHis.TaskStatus == Enum.Parse<TaskStatus>(input.TaskStatus))
                               orderby taskHis.CreationTime descending
