@@ -1,11 +1,24 @@
 <template>
   <main class="inventory-rule">
     <header class="rule-header">
-      <router-link class="rule-back" :to="{ name: 'client' }"><Icon type="ios-arrow-back" /> 返回操作台</router-link>
-      <h1>盘库规则设置</h1>
+      <router-link v-if="!saving" class="rule-back" :to="{ name: 'client' }">
+        <Icon type="ios-arrow-back" /> 返回操作台
+      </router-link>
+      <span v-else class="rule-back" aria-disabled="true"><Icon type="ios-arrow-back" /> 返回操作台</span>
+      <div class="rule-heading">
+        <h1>盘库规则设置</h1>
+        <button v-if="rule" type="submit" form="inventory-rule-form" class="rule-save" :disabled="saving">
+          {{ saving ? '保存中…' : '保存设置' }}
+        </button>
+      </div>
+      <p v-if="loading || notice" class="rule-status" role="status">{{ loading ? '正在读取盘库规则…' : notice }}</p>
+      <div v-if="error" class="rule-error" role="alert">
+        {{ error }}
+        <button v-if="!rule" type="button" @click="load">重新读取</button>
+      </div>
     </header>
 
-    <form v-if="rule" class="rule-card" @submit.prevent="save">
+    <form v-if="rule" id="inventory-rule-form" class="rule-card" @submit.prevent="save">
       <fieldset :disabled="saving">
         <legend>盘点任务</legend>
         <label class="rule-toggle">
@@ -43,16 +56,7 @@
         <p class="rule-hint">未选指定列时，盘点整个仓库。</p>
       </fieldset>
 
-      <footer class="rule-actions">
-        <button type="submit" class="rule-save" :disabled="saving">{{ saving ? '保存中…' : '保存设置' }}</button>
-        <span v-if="notice" role="status">{{ notice }}</span>
-      </footer>
     </form>
-    <p v-if="loading" role="status">正在读取盘库规则…</p>
-    <div v-if="error" class="rule-error" role="alert">
-      {{ error }}
-      <button v-if="!rule" type="button" @click="load">重新读取</button>
-    </div>
   </main>
 </template>
 
@@ -196,26 +200,33 @@ export default class InventoryRulePage extends Vue {
 </script>
 
 <style scoped>
-.inventory-rule { min-height: 100vh; padding: 28px clamp(16px, 5vw, 64px) 48px; color: #17334d; background: #f2f6fb; }
-.rule-header, .rule-card, .rule-error { max-width: 850px; margin: 0 auto; }
+.inventory-rule {
+  height: 100%; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y pinch-zoom;
+  padding: 12px clamp(16px, 5vw, 64px) 48px; color: #17334d; background: #f2f6fb;
+}
+.rule-header, .rule-card { max-width: 850px; margin: 0 auto; }
+.rule-header { position: sticky; top: 0; z-index: 1; padding-bottom: 16px; background: #f2f6fb; }
 .rule-back { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: #285caa; font-size: 16px; }
-.rule-header h1 { margin: 14px 0 24px; font-size: clamp(26px, 4vw, 36px); }
+.rule-back[aria-disabled="true"] { opacity: .6; }
+.rule-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.rule-heading h1 { margin: 0; font-size: clamp(26px, 4vw, 36px); }
 .rule-card { padding: clamp(18px, 4vw, 34px); border: 1px solid #d9e5f1; border-radius: 18px; background: white; }
 .rule-card fieldset { border: 0; margin: 0 0 24px; padding: 0 0 22px; border-bottom: 1px solid #e1eaf2; }
+.rule-card fieldset:last-child { margin: 0; padding: 0; border-bottom: 0; }
 .rule-card legend { margin-bottom: 14px; font-size: 19px; font-weight: 700; }
 .rule-toggle { min-height: 44px; display: inline-flex; align-items: center; gap: 12px; font-size: 17px; cursor: pointer; }
 .rule-toggle input { width: 22px; height: 22px; accent-color: #2d65c7; }
 .rule-toggle strong { margin-left: 6px; color: #285caa; }
 .rule-hint { margin-top: 10px; color: #51677a; font-size: 15px; }
-.rule-time, .rule-columns, .rule-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.rule-time, .rule-columns { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .rule-time label { display: grid; gap: 6px; font-size: 15px; }
-.rule-card button, .rule-card select, .rule-error button {
+.rule-card button, .rule-card select, .rule-error button, .rule-save {
   min-height: 44px; padding: 0 14px; border: 1px solid #a9becf; border-radius: 8px; background: #fff; color: #17334d; font-size: 16px;
 }
-.rule-card button, .rule-error button { cursor: pointer; }
+.rule-card button, .rule-error button, .rule-save { cursor: pointer; }
 .rule-card button[aria-pressed="true"] { border-color: #2d65c7; background: #eaf1ff; color: #234e97; font-weight: 700; }
-.rule-card .rule-save { min-width: 136px; background: #2d65c7; border-color: #2d65c7; color: #fff; font-weight: 700; }
-.rule-card button:disabled { opacity: .6; cursor: default; }
-.rule-actions span { color: #14705c; font-size: 15px; }
-.rule-error { margin-top: 16px; color: #a22525; font-size: 15px; }
+.rule-save { min-width: 120px; background: #2d65c7; border-color: #2d65c7; color: #fff; font-weight: 700; }
+.rule-card button:disabled, .rule-save:disabled { opacity: .6; cursor: default; }
+.rule-status { margin-top: 8px; color: #14705c; font-size: 15px; }
+.rule-error { margin-top: 8px; color: #a22525; font-size: 15px; }
 </style>
