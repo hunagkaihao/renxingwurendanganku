@@ -991,9 +991,8 @@ namespace WarehouseManagement.StockTasks
                 var now = DateTime.Now;
                 foreach (var materialBox in materialBoxes.OrderBy(box => box.RetentionStartDate))
                 {
-                    if (!DateTime.TryParse(materialBox.RetentionStartDate, out var retentionStartTime) ||
-                        !int.TryParse(materialBox.RetentionPeriod, out var validityDays) ||
-                        validityDays < 0 || retentionStartTime.AddDays(validityDays) > now)
+                    var expiry = materialBox.GetRetentionExpiryTime(allowZeroDays: true);
+                    if (!expiry.HasValue || expiry.Value > now)
                     {
                         continue;
                     }

@@ -52,6 +52,8 @@ export interface SampleCell {
     materialType?: string;
     /** 在库样品登记的有效期，数值以天为单位。 */
     retentionPeriod?: string;
+    /** WMS 计算的剩余天数，不足一天向上取整，0 表示已到期，空值表示无法计算。 */
+    remainingRetentionDays?: number | null;
     /** 在库样品的入库时间，使用 WMS 返回的本地时间。 */
     materialInDate?: string;
     /** Enable 才可用于业务分配。 */

@@ -26,6 +26,8 @@ namespace WarehouseManagement.Cells.Dto
         public string MaterialType { get; set; }
         /// <summary>在库样品登记的有效期，数值以天为单位。</summary>
         public string RetentionPeriod { get; set; }
+        /// <summary>库存查询时的剩余有效期，单位为天。不足一天向上取整，到期为 0，未设置有效期或数据缺失时为空。</summary>
+        public int? RemainingRetentionDays { get; set; }
         /// <summary>在库样品的入库时间，沿用 WMS 保存的本地时间字符串。</summary>
         public string MaterialInDate { get; set; }
         public string DeviceCode { get; set; }

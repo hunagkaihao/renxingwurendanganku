@@ -70,6 +70,7 @@ public class WarehouseManagementApplicationAutoMapperProfile : Profile
             .ForMember(dest => dest.SampleName, opt => opt.Ignore())
             .ForMember(dest => dest.MaterialType, opt => opt.Ignore())
             .ForMember(dest => dest.RetentionPeriod, opt => opt.Ignore())
+            .ForMember(dest => dest.RemainingRetentionDays, opt => opt.Ignore())
             .ForMember(dest => dest.MaterialInDate, opt => opt.Ignore());
 
 

@@ -165,6 +165,7 @@ namespace WarehouseManagement.Cells
             var legacyCodes = await AsyncExecuter.ToListAsync(materialQueryable
                 .Where(material => barcodes.Contains(material.MaterialCode))
                 .Select(material => material.MaterialCode));
+            var now = DateTime.Now;
             foreach (var item in result.Items)
             {
                 // 库位的 MaterialCode 实际保存实物条码，库存接口分别返回两种标识。
@@ -177,6 +178,7 @@ namespace WarehouseManagement.Cells
                     ?? (legacyCodes.Contains(item.MaterialBarcode) ? item.MaterialBarcode : null);
                 item.MaterialType = material?.Box.CellModel?.Trim();
                 item.RetentionPeriod = material?.Box.RetentionPeriod;
+                item.RemainingRetentionDays = material?.Box.GetRemainingRetentionDays(now);
                 item.MaterialInDate = material?.Box.MaterialInDate;
             }
             return result;

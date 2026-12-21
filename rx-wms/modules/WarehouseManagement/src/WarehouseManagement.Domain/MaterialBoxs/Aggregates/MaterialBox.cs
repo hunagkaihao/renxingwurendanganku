@@ -176,6 +176,28 @@ namespace WarehouseManagement.MaterialBoxs.Aggregates
         [NotMapped]
         public string RetentionStartDate => this.GetProperty<string>(nameof(RetentionStartDate)) ?? MaterialInDate;
 
+        /// <summary>按留样起算时间和登记天数计算到期时刻。缺少有效数据时返回空。</summary>
+        /// <param name="allowZeroDays">是否沿用超期出库对零天历史数据的处理方式。</param>
+        public DateTime? GetRetentionExpiryTime(bool allowZeroDays)
+        {
+            if (!DateTime.TryParse(RetentionStartDate, out var start) ||
+                !int.TryParse(RetentionPeriod, out var days) ||
+                days < (allowZeroDays ? 0 : 1) || days > (DateTime.MaxValue.Date - start.Date).Days)
+                return null;
+
+            return start.AddDays(days);
+        }
+
+        /// <summary>返回相对于 WMS 本地时间的剩余天数。不足一天按一天计，到期返回 0，数据缺失时返回空。</summary>
+        public int? GetRemainingRetentionDays(DateTime now)
+        {
+            var expiry = GetRetentionExpiryTime(allowZeroDays: false);
+            if (!expiry.HasValue)
+                return null;
+
+            return Math.Max(0, (int)Math.Ceiling((expiry.Value - now).TotalDays));
+        }
+
         /// <summary>
         /// 最近一次出库时间
         /// </summary>
