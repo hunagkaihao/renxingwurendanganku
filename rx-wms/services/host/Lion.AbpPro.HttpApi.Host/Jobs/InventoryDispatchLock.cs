@@ -5,10 +5,10 @@ using WarehouseManagement.Checks;
 
 namespace Lion.AbpPro.Jobs;
 
-/// <summary>通过 WMS 共用的 Hangfire 数据库协调盘点设置和下发。</summary>
+/// <summary>通过 WMS 共用的 Hangfire 数据库协调超期出库与盘点调度。</summary>
 internal sealed class InventoryDispatchLock : IInventoryDispatchLock
 {
-    /// <summary>取得盘点专用锁。返回的句柄同时管理持锁连接。</summary>
+    /// <summary>获取仓库共享调度锁。返回的句柄同时管理持锁连接。</summary>
     public IDisposable TryAcquire(TimeSpan timeout)
     {
         var connection = JobStorage.Current.GetConnection();

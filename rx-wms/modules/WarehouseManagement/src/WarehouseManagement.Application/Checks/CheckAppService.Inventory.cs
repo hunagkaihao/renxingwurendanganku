@@ -237,7 +237,7 @@ public partial class CheckAppService : IInventoryRuleAppService
     /// <summary>同一月份仅创建一个计划，已完成或已关停的计划也占用该月的执行机会。</summary>
     private async Task ScheduleMonthlyInventoryAsync(InventoryRule rule)
     {
-        var now = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(8));
+        var now = new DateTimeOffset(Clock.Now).ToOffset(TimeSpan.FromHours(8));
         if (!IsInventoryDue(now, rule))
             return;
 
@@ -254,6 +254,11 @@ public partial class CheckAppService : IInventoryRuleAppService
             if (await _checkRepository.FindByCheckCodeAsync(code, includeDetails: false) != null)
                 return;
         }
+
+        // 已持有共享调度锁。即使盘点轮询先拿到锁，也先为符合条件的超期出库建单。
+        if (await LazyServiceProvider.LazyGetRequiredService<StockTaskAppService>()
+                .TryDispatchExpiredStockOutUnderLockAsync())
+            return;
 
         var cells = await _cellManager.GetCellsByAreaCode("0-0-0-0-0");
         if (rule.Columns.Length > 0)

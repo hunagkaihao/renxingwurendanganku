@@ -7,16 +7,19 @@ using System.Threading.Tasks;
 using Lion.AbpPro.Extension.Customs.Dtos;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Serilog;
 using Volo.Abp;
 using Volo.Abp.Application.Dtos;
 using Volo.Abp.Data;
 using Volo.Abp.Domain.Entities;
+using Volo.Abp.MultiTenancy;
 using Volo.Abp.Uow;
 using WarehouseManagement.MaterialBoxs;
 using WarehouseManagement.MaterialBoxs.Aggregates;
 using WarehouseManagement.Material;
 using WarehouseManagement.Cells;
+using WarehouseManagement.Checks;
 using WarehouseManagement.Goodss;
 using WarehouseManagement.Plans;
 using WarehouseManagement.Plans.Aggregates;
@@ -950,49 +953,71 @@ namespace WarehouseManagement.StockTasks
         }
 
         /// <summary>
-        /// 下发已到期物料的自动出库任务。没有空闲柜门或系统存在活动任务时保留到下一轮调度。
+        /// 与月度盘点共用调度锁，每轮最多下发一个超期出库任务。
         /// </summary>
-        [UnitOfWork]
-        public async Task<int> DispatchExpiredStockOutTasksAsync()
+        [RemoteService(false)]
+        [UnitOfWork(IsDisabled = true)]
+        public virtual async Task<int> DispatchExpiredStockOutTasksAsync()
         {
-            var activeTasks = await _stockTaskRepository.GetListAsync(task =>
-                task.TaskStatus != TaskStatus.Complete &&
-                task.TaskStatus != TaskStatus.Cancel &&
-                task.TaskStatus != TaskStatus.ExceptionComplete);
-            if (activeTasks.Count > 0)
+            using var gate = LazyServiceProvider.LazyGetRequiredService<IInventoryDispatchLock>()
+                .TryAcquire(TimeSpan.FromMilliseconds(250));
+            if (gate == null)
                 return 0;
+            return await TryDispatchExpiredStockOutUnderLockAsync() ? 1 : 0;
+        }
 
-            var materialBoxes = await _materialBoxRepository.GetListAsync(box => box.CellId > 0);
-            var now = DateTime.Now;
-            var dispatchedCount = 0;
+        /// <summary>调用方持有仓库调度锁。仅在仓库空闲且有匹配柜门时建立一个超期出库任务。</summary>
+        /// <returns>已提交任务时为 true，即使 WCS 回执缺失也保留其出库优先权。</returns>
+        internal async Task<bool> TryDispatchExpiredStockOutUnderLockAsync()
+        {
+            if (!_wcsApiManager.WCSSimulation && !_wcsApiManager.WCSEnable)
+                return false;
 
-            foreach (var materialBox in materialBoxes
-                .OrderBy(box => box.RetentionStartDate))
+            using var host = CurrentTenant.Change(null);
+            StockOrderCreateDto order = null;
+            using (var uow = _unitOfWorkManager.Begin(requiresNew: true, isTransactional: true))
             {
-                if (!DateTime.TryParse(materialBox.RetentionStartDate, out var retentionStartTime) ||
-                    !int.TryParse(materialBox.RetentionPeriod, out var validityDays) ||
-                    validityDays < 0 || retentionStartTime.AddDays(validityDays) > now)
+                using (_dataFilter.Disable<IMultiTenant>())
                 {
-                    continue;
+                    var activeTasks = await _stockTaskRepository.GetListAsync(task =>
+                        task.TaskStatus != TaskStatus.Complete &&
+                        task.TaskStatus != TaskStatus.Cancel &&
+                        task.TaskStatus != TaskStatus.ExceptionComplete);
+                    if (activeTasks.Count > 0)
+                        return false;
                 }
 
-                var cabinetDoor = await _cellManager.GetEmptyStation(1, materialBox.CellModel);
-                if (cabinetDoor == null)
-                    continue;
+                var materialBoxes = await _materialBoxRepository.GetListAsync(box => box.CellId > 0);
+                var now = DateTime.Now;
+                foreach (var materialBox in materialBoxes.OrderBy(box => box.RetentionStartDate))
+                {
+                    if (!DateTime.TryParse(materialBox.RetentionStartDate, out var retentionStartTime) ||
+                        !int.TryParse(materialBox.RetentionPeriod, out var validityDays) ||
+                        validityDays < 0 || retentionStartTime.AddDays(validityDays) > now)
+                    {
+                        continue;
+                    }
 
-                var stockTask = await _stockTaskManagement.CreateWCSOut(
-                    TaskType.NPSortStockOut.ToString(), materialBox);
-                stockTask.SetEndCell(cabinetDoor.Id, cabinetDoor.CellCode);
-                stockTask.TaskRemark = "物料有效期到期自动出库";
-                await _stockTaskRepository.UpdateAsync(stockTask, true);
-                await WCSSetCell(stockTask.Id);
-                dispatchedCount++;
+                    var cabinetDoor = await _cellManager.GetEmptyStation(1, materialBox.CellModel);
+                    if (cabinetDoor == null)
+                        continue;
 
-                // 每轮只下发一个任务，后续任务等待该柜门重新空闲。
-                break;
+                    var stockTask = await _stockTaskManagement.CreateWCSOut(
+                        TaskType.NPSortStockOut.ToString(), materialBox);
+                    stockTask.SetEndCell(cabinetDoor.Id, cabinetDoor.CellCode);
+                    stockTask.TaskRemark = "物料有效期到期自动出库";
+                    await _stockTaskRepository.UpdateAsync(stockTask, true);
+                    order = await _stockTaskManagement.PrepareWcsStockOrderAsync(stockTask.Id);
+                    break;
+                }
+                await uow.CompleteAsync();
             }
 
-            return dispatchedCount;
+            if (order == null)
+                return false;
+
+            await _stockTaskManagement.SendWcsStockOrderAsync(order);
+            return true;
         }
         
         //扫码打开柜门,创建任务
