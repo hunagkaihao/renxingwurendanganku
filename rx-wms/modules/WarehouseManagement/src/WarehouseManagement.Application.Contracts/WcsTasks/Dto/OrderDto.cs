@@ -23,6 +23,9 @@ namespace WarehouseManagement.WcsTasks.Dto
         /// <summary>扫描段在整条盘点路线中的执行顺序。</summary>
         public int Sequence { get; set; }
 
+        /// <summary>扫描后是否回零；空值沿用 WCS 原有的盘点结束判定。</summary>
+        public bool? ReturnHomeAfterScan { get; set; }
+
         public OrderDto(){
 
         }

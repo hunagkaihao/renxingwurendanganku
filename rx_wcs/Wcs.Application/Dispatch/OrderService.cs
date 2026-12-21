@@ -384,7 +384,10 @@ public class OrderService : WcsAppService, IOrderService
                     { success = false, message = $"盘点终止库位{para.endCellCode}不存在", queryCode = string.Empty };
 
             DispatchOrder chkOrder = new DispatchOrder(para.orderCode, EnumDispatchOrderType.CheckDown,
-                _stockCells.GetPhysicalCode(start), _stockCells.GetPhysicalCode(end), para.priority);
+                _stockCells.GetPhysicalCode(start), _stockCells.GetPhysicalCode(end), para.priority)
+            {
+                LastCheckOrder = para.returnHomeAfterScan
+            };
 
             string queryCode = string.IsNullOrWhiteSpace(para.queryCode) ? para.orderCode : para.queryCode;
             bool ret = await _orderManager.AddCheckDownOrderAsync(chkOrder, queryCode);
@@ -416,7 +419,10 @@ public class OrderService : WcsAppService, IOrderService
                     { success = false, message = $"盘点终止库位{para.endCellCode}不存在", queryCode = string.Empty };
 
             DispatchOrder chkOrder = new DispatchOrder(para.orderCode, EnumDispatchOrderType.CheckDown,
-                _stockCells.GetPhysicalCode(start), _stockCells.GetPhysicalCode(end), para.priority);
+                _stockCells.GetPhysicalCode(start), _stockCells.GetPhysicalCode(end), para.priority)
+            {
+                LastCheckOrder = para.returnHomeAfterScan
+            };
 
             string queryCode = string.IsNullOrWhiteSpace(para.queryCode) ? para.orderCode : para.queryCode;
             bool ret = await _orderManager.AddCheckDownOrderAsync(chkOrder, queryCode);
@@ -439,6 +445,20 @@ public class OrderService : WcsAppService, IOrderService
             _logger.Error(ex.Message);
             return new AddChkOrderResultDto() { success = false, message = ex.Message, queryCode = string.Empty };
         }
+    }
+
+    /// <summary>返回回零订单状态，只有收到 PLC 完成响应后才会返回正常完成。</summary>
+    public async Task<OrderStateDto> EnsureInventoryHomeAsync(InventoryHomeDto input)
+    {
+        var order = await _orderManager.EnsureInventoryHomeAsync(input.scanOrderCode);
+        return new OrderStateDto
+        {
+            orderCode = order.OrderCode,
+            status = ToWmsTaskStatus(order.State.ToString()),
+            execState = order.ExecStep,
+            errorInfo = order.ExecInfo,
+            happenTime = order.ExecUpdateTime
+        };
     }
 
     /// <summary>

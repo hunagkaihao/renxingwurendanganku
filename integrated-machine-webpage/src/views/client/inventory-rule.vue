@@ -25,7 +25,7 @@
           <input type="checkbox" v-model="rule.enabled">
           <span>盘点总开关 <strong>{{ rule.enabled ? '开启' : '关闭' }}</strong></span>
         </label>
-        <p class="rule-hint">关闭并保存后，设备完成当前库位的盘点，随后停止下发。再次开启后按月度规则执行。</p>
+        <p class="rule-hint">关闭并保存后，设备盘完当前库位并回零，后续库位停止下发。再次开启后按月度规则执行。</p>
       </fieldset>
 
       <fieldset :disabled="saving">

@@ -54,6 +54,11 @@ public class OrderController : WcsController
         return await _orderService.CreateCheckDownOrders(para).ConfigureAwait(false);
     }
 
+    /// <summary>按已完成的扫描订单幂等下发回零，并返回当前状态。</summary>
+    [HttpPost("order/inventoryHome")]
+    public Task<OrderStateDto> EnsureInventoryHomeAsync(InventoryHomeDto input) =>
+        _orderService.EnsureInventoryHomeAsync(input);
+
     [HttpGet("order/checkOrderResultsGetByQueryCode")]
     public async Task<CheckOrderResultsDto> GetChkOdRsltByQueryCode(string queryCode)
     {

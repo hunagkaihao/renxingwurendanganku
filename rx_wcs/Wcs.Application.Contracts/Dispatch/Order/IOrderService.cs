@@ -14,6 +14,9 @@ public interface IOrderService : IApplicationService
 
     public Task<AddChkOrderResultDto> ChkOrderDown(AddCheckOrderDto para);
 
+    /// <summary>提交或查询指定盘点扫描后的回零订单。</summary>
+    public Task<OrderStateDto> EnsureInventoryHomeAsync(InventoryHomeDto input);
+
     public Task<CheckOrderResultsDto> GetChkOdRsltByQueryCode(string queryCode);
 
     public Task<CheckOrderResultsDto> GetChkOdRsltByOrderCode(string orderCode);

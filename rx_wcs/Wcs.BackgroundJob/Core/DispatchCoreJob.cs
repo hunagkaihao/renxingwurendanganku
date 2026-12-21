@@ -1231,6 +1231,20 @@ public class DispatchCoreJob : IHostedService, IDisposable
                     throw new Exception($"过程{task.ProcessId}中存在重复的Step");
             }
 
+            if (task.StartNode == "15001" && task.EndNode == "15001")
+            {
+                var order = await _orderManager.GetDispatchOrderByOrderCodeAsync(task.OrderCode).ConfigureAwait(false)
+                    ?? throw new Exception($"调度任务 {task.Id} 缺少订单");
+                if (order.OrderType == EnumDispatchOrderType.InventoryHome)
+                {
+                    // 保留原工步编号，沿用已配置的龙门空闲条件及资源锁。
+                    steps = steps.Where(step => step.JobCmdId == 2 && step.NodeCode == "13001" &&
+                        step.NextTrueStep == 0 && step.NextFalseStep == 0).ToList();
+                    if (steps.Count != 1)
+                        throw new Exception($"盘点流程 {task.ProcessId} 必须配置唯一的龙门回零结束工步");
+                }
+            }
+
             List<DispatchJob> jobs = new List<DispatchJob>();
             foreach (var d in steps)
             {
@@ -1396,7 +1410,7 @@ public class DispatchCoreJob : IHostedService, IDisposable
         _notifierManager.NotifyDispatchSvrWithPara(WcsConsts.DispatchOrderForceDoneRespNotifierName, string.Empty);
         _logger.Info($"收到强制完成调度订单请求，订单码为{orderCode}，强制完成成功");
 
-        if (order.OrderType != EnumDispatchOrderType.CheckDown)
+        if (order.OrderType is not (EnumDispatchOrderType.CheckDown or EnumDispatchOrderType.InventoryHome))
         {
             // 普通搬运任务被强制结束，WMS 不应按正常完成提交库存。
             await _wmsService.SendTaskStatus(new TaskStatusDto
@@ -1459,7 +1473,7 @@ public class DispatchCoreJob : IHostedService, IDisposable
         _notifierManager.NotifyDispatchSvrWithPara(WcsConsts.DispatchOrderCancelRespNotifierName, string.Empty);
         _logger.Info($"收到取消调度订单请求，订单码为{orderCode}，取消成功");
 
-        if (order.OrderType != EnumDispatchOrderType.CheckDown)
+        if (order.OrderType is not (EnumDispatchOrderType.CheckDown or EnumDispatchOrderType.InventoryHome))
         {
             // 普通搬运任务已取消，通知 WMS 进入取消状态。
             await _wmsService.SendTaskStatus(new TaskStatusDto

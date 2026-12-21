@@ -88,6 +88,13 @@ namespace Wcs.Jobs.JobCmds
                     return new OpResultInDispatchSvc() { IsOK = false, Message = "\"最后一个盘点或批量入库任务判断\"命令所属调度任务非盘点或批量入库任务" };
 
 
+                // WMS 逐库位下发时有整条路线的信息，优先使用其明确指定的回零决定。
+                if (order.LastCheckOrder.HasValue)
+                {
+                    JudgeResult = order.LastCheckOrder.Value;
+                    return new OpResultInDispatchSvc() { IsOK = true };
+                }
+
                 //查询当前正在执行的所有盘点或批量入库任务
                 string json = _redisClient.GetStringValue(WcsConsts.DispatchTasksDoing);
                 Dictionary<int, DispatchTask> tasksDoing = JsonConvert.DeserializeObject<Dictionary<int, DispatchTask>>(json);

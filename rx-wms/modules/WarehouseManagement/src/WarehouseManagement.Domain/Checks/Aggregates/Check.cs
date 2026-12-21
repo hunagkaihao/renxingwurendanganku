@@ -84,6 +84,20 @@ namespace WarehouseManagement.Checks.Aggregates
             get => this.GetProperty<string>(nameof(StopGeneration));
             set => this.SetProperty(nameof(StopGeneration), value);
         }
+        /// <summary>月度计划按第 13、25 列左面的扫描进度回零；旧计划继续使用原回零规则。</summary>
+        [NotMapped]
+        public bool HomeAtMonthlyBoundaries
+        {
+            get => this.GetProperty<bool>(nameof(HomeAtMonthlyBoundaries));
+            set => this.SetProperty(nameof(HomeAtMonthlyBoundaries), value);
+        }
+        /// <summary>最近已完成但未回零的扫描订单号，用于两次扫描之间关停时补回零。</summary>
+        [NotMapped]
+        public string LastUnhomedScanOrderCode
+        {
+            get => this.GetProperty<string>(nameof(LastUnhomedScanOrderCode));
+            set => this.SetProperty(nameof(LastUnhomedScanOrderCode), value);
+        }
         /// <summary>
         /// 盘点计划明细
         /// </summary>

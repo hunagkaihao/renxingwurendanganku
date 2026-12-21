@@ -204,7 +204,8 @@ namespace WarehouseManagement.WcsTasks
                     QueryCode = queryCode,
                     StartCellCode = ResolveWcsStockCellForDispatch(startCellCode).Code,
                     EndCellCode = ResolveWcsStockCellForDispatch(endCellCode).Code,
-                    Priority = checkOrderCreate.Priority
+                    Priority = checkOrderCreate.Priority,
+                    ReturnHomeAfterScan = segment.ReturnHomeAfterScan
                 };
 
                 JobLog.Information(
@@ -227,6 +228,20 @@ namespace WarehouseManagement.WcsTasks
             // 所有扫描段使用同一个查询码，WMS 后续只需按该查询码获取整批实际扫描结果。
             lastResponse.QueryCode = queryCode;
             return lastResponse;
+        }
+
+        /// <summary>为已完成的盘点扫描下发或查询回零，只接受 WCS 确认的正常完成状态。</summary>
+        /// <param name="scanOrderCode">未随扫描回零的盘点订单号。</param>
+        public async Task<bool> EnsureInventoryHomeAsync(string scanOrderCode)
+        {
+            if (WCSSimulation)
+                return true;
+            if (!WCSEnable)
+                return false;
+
+            var result = await _httpClientFactory.PostAsync<object, ResultStatesDto>(
+                "TTWCS", $"{WCSServer}/wcs/dispatch/order/inventoryHome", new { scanOrderCode });
+            return result?.OrderCode == "HOME-" + scanOrderCode && result.Status == WcsTaskStatus.Completed;
         }
 
         /// <summary>

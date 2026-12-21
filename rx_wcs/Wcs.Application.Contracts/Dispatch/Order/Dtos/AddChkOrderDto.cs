@@ -29,6 +29,9 @@ public class AddCheckOrderDto : EntityDto
 
     /// <summary>调度优先级，数值越大越优先。</summary>
     public int priority { get; set; }
+
+    /// <summary>扫描完成后是否回零；空值沿用 WCS 原有的盘点结束判定。</summary>
+    public bool? returnHomeAfterScan { get; set; }
 }
 public class CheckOrder
 {

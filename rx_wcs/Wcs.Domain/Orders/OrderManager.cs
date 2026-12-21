@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using Volo.Abp;
 using Volo.Abp.Domain.Repositories;
 using Wcs.LogTool;
 using Volo.Abp.Uow;
@@ -55,7 +56,7 @@ public class OrderManager : ISingletonDependency
     {
         try
         {
-            if (order.OrderType == EnumDispatchOrderType.CheckDown)
+            if (order.OrderType is EnumDispatchOrderType.CheckDown or EnumDispatchOrderType.InventoryHome)
                 throw new Exception("订单类型为盘点订单，无法添加");
 
             if (!order.Validate(out string failedReason))
@@ -96,7 +97,7 @@ public class OrderManager : ISingletonDependency
 
             foreach (DispatchOrder order in orders)
             {
-                if (order.OrderType == EnumDispatchOrderType.CheckDown)
+                if (order.OrderType is EnumDispatchOrderType.CheckDown or EnumDispatchOrderType.InventoryHome)
                     throw new Exception("存在订单类型为盘点的订单，无法添加");
 
                 if (!order.Validate(out string failedReason))
@@ -233,6 +234,36 @@ public class OrderManager : ISingletonDependency
             _logger.Error(ex.Message);
             return false;
         }
+    }
+
+    /// <summary>为已完成且未回零的单库位扫描创建唯一的回零订单，重复请求返回已有订单。</summary>
+    /// <param name="scanOrderCode">WMS 下发的单库位盘点订单号。</param>
+    public async Task<DispatchOrder> EnsureInventoryHomeAsync(string scanOrderCode)
+    {
+        string orderCode = "HOME-" + scanOrderCode;
+        using var unit = _uowManager.Begin(requiresNew: true, isTransactional: true,
+            isolationLevel: System.Data.IsolationLevel.Serializable);
+        var home = await _orderRepository.FindAsync(order => order.OrderCode == orderCode);
+        if (home == null)
+        {
+            var scan = await _orderRepository.FindAsync(order => order.OrderCode == scanOrderCode);
+            if (scan == null || scan.OrderType != EnumDispatchOrderType.CheckDown ||
+                scan.State != EnumDispatchOrderState.Done || scan.LastCheckOrder != false ||
+                scan.StartNode != scan.EndNode)
+                throw new UserFriendlyException($"扫描订单 {scanOrderCode} 尚未完成或无需补回零");
+
+            // 复用盘点流程的入口，调度时只生成此流程中的龙门回零工步。
+            home = new DispatchOrder(orderCode, EnumDispatchOrderType.InventoryHome, "15001", "15001", scan.Priority);
+            await _orderRepository.InsertAsync(home);
+            await _orderBackUpHelper.SetOrderInfoInRedisAsync(new OrderInRedis(home));
+        }
+        else if (home.OrderType != EnumDispatchOrderType.InventoryHome)
+        {
+            throw new UserFriendlyException($"订单号 {orderCode} 已被占用");
+        }
+
+        await unit.CompleteAsync();
+        return home;
     }
 
     /// <summary>根据盘点订单的地址格式生成待反馈的库位清单。</summary>

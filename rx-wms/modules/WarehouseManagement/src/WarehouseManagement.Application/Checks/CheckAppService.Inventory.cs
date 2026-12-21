@@ -154,12 +154,22 @@ public partial class CheckAppService : IInventoryRuleAppService
         bool stopping = !rule.Enabled || check.StopGeneration != rule.StopGeneration;
         if (current != null)
         {
-            await ProcessCurrentInventoryCellAsync(current, stopping, uow);
+            await ProcessCurrentInventoryCellAsync(check, current, pending, stopping, uow);
             return;
         }
 
         if (pending.Count == 0 || stopping)
         {
+            if (stopping && check.LastUnhomedScanOrderCode != null)
+            {
+                if (!await _wcsApiManager.EnsureInventoryHomeAsync(check.LastUnhomedScanOrderCode))
+                {
+                    await uow.CompleteAsync();
+                    return;
+                }
+                check.LastUnhomedScanOrderCode = null;
+            }
+
             await FinishInventoryAsync(check, pending);
             await uow.CompleteAsync();
             return;
@@ -177,13 +187,15 @@ public partial class CheckAppService : IInventoryRuleAppService
         await _stockTaskManager.UpdateAsync(current);
         // 先持久化当前位。进程崩溃或通信超时时，下一轮仍可按固定编号查询同一个订单。
         await uow.CompleteAsync();
-        await DispatchInventoryCellAsync(current);
+        await DispatchInventoryCellAsync(current, GetInventoryScanHomeFlag(check, current, pending.Skip(1)));
     }
 
     /// <summary>按单库位订单查询现场结果，只在确认结果后结束该库位。</summary>
-    private async Task ProcessCurrentInventoryCellAsync(StockTask current, bool stopping, IUnitOfWork uow)
+    private async Task ProcessCurrentInventoryCellAsync(Check check, StockTask current,
+        List<StockTask> pending, bool stopping, IUnitOfWork uow)
     {
         string orderCode = InventoryCellOrderCode(current.Id);
+        bool? returnHomeAfterScan = GetInventoryScanHomeFlag(check, current, pending);
         var response = await _wcsApiManager.CheckOrderResult(new CheckOrderResultDto
         {
             QueryCode = orderCode,
@@ -200,24 +212,58 @@ public partial class CheckAppService : IInventoryRuleAppService
             if (result.CanComplete && (_wcsApiManager.WCSSimulation ||
                 (await _wcsApiManager.State(new StockOrderCreateDto { OrderCode = orderCode }))?.Status ==
                     WcsTasks.WcsTaskStatus.Completed))
+            {
+                bool needsHome = returnHomeAfterScan == false;
+                if (needsHome && stopping && !await _wcsApiManager.EnsureInventoryHomeAsync(orderCode))
+                {
+                    await uow.CompleteAsync();
+                    return;
+                }
+
                 await CompleteCheckCellAsync(current.Id, result.Flag, result.Remark,
                     actual.Status == WcsTasks.WcsCheckCellStatus.Scanned ? actual.PlateCode : string.Empty);
+                if (check.HomeAtMonthlyBoundaries)
+                {
+                    check.LastUnhomedScanOrderCode = needsHome && !stopping ? orderCode : null;
+                    await _checkManagement.UpdateAsync(check, true);
+                }
+            }
         }
         await uow.CompleteAsync();
 
         if (actual == null && !stopping && string.IsNullOrEmpty(current.TaskRemark))
-            await DispatchInventoryCellAsync(current);
+            await DispatchInventoryCellAsync(current, returnHomeAfterScan);
+    }
+
+    /// <summary>在第 13、25 列左面的最后一个计划库位扫描后回零；物理面号 1 为左面。</summary>
+    private bool? GetInventoryScanHomeFlag(Check check, StockTask current, IEnumerable<StockTask> pending)
+    {
+        if (!check.HomeAtMonthlyBoundaries)
+            return null;
+
+        var face = GetInventoryCellFace(current);
+        return face is (13 or 25, 1) && !pending.Any(stock => GetInventoryCellFace(stock) == face);
+    }
+
+    /// <summary>取得盘点库位对应的物理列号和面号。</summary>
+    private (ushort Column, ushort Face) GetInventoryCellFace(StockTask stock)
+    {
+        return Cell.TryParsePhysicalCellCode(_wcsApiManager.ResolveWcsStockCell(stock.EndCellCode).Code,
+            out var coordinates) ? (coordinates[0], coordinates[1]) : default;
     }
 
     /// <summary>用相同起止坐标发送单库位指令，并记录 WCS 已受理的回执。</summary>
-    private async Task DispatchInventoryCellAsync(StockTask stock)
+    private async Task DispatchInventoryCellAsync(StockTask stock, bool? returnHomeAfterScan)
     {
         string code = InventoryCellOrderCode(stock.Id);
         var response = await _wcsApiManager.CheckOrderCreate(new CheckOrderCreateDto
         {
             QueryCode = code,
             Priority = 1,
-            Orders = new List<OrderDto> { new() { OrderCode = code, CellCode = stock.EndCellCode } }
+            Orders = new List<OrderDto>
+            {
+                new() { OrderCode = code, CellCode = stock.EndCellCode, ReturnHomeAfterScan = returnHomeAfterScan }
+            }
         });
         using var uow = UnitOfWorkManager.Begin(requiresNew: true, isTransactional: true);
         var current = await _stockTaskManager.FindByIdAsync(stock.Id);
@@ -272,6 +318,7 @@ public partial class CheckAppService : IInventoryRuleAppService
         {
             CheckCode = code,
             CheckType = CheckType.CircleCheck,
+            HomeAtMonthlyBoundaries = true,
             AccuracyFlag = 1
         });
         await QueueInventoryAsync(check, cells, rule.StopGeneration);
