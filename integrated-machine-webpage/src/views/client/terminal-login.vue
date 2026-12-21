@@ -7,9 +7,9 @@
     <main class="sample-login-main">
       <section class="sample-login-card" aria-labelledby="sample-login-title">
         <span class="sample-login-badge">{{ operationLabel }}</span>
-        <h1 id="sample-login-title">{{ registrationLogin ? '请使用管理员账号登录' : '请登录后继续' + operationLabel }}</h1>
-        <p class="sample-login-description">{{ registrationLogin ? '验证管理员身份后，可新增人员或录入已有人员的特征' : '请选择一种登录方式完成身份验证' }}</p>
-        <div v-if="!registrationLogin" class="sample-login-methods" role="tablist" aria-label="登录方式">
+        <h1 id="sample-login-title">{{ adminLogin ? '请使用管理员账号登录' : '请登录后继续' + operationLabel }}</h1>
+        <p class="sample-login-description">{{ registrationLogin ? '验证管理员身份后，可新增人员或录入已有人员的特征' : (adminLogin ? '验证管理员身份后，可设置盘库时间、范围和总开关。' : '请选择一种登录方式完成身份验证') }}</p>
+        <div v-if="!adminLogin" class="sample-login-methods" role="tablist" aria-label="登录方式">
           <button v-for="item in methods" :key="item.value" type="button" role="tab"
             :id="'login-tab-' + item.value" aria-controls="sample-login-panel"
             :aria-selected="method === item.value" :class="{ active: method === item.value }"
@@ -155,15 +155,20 @@ export default class TerminalLogin extends AbpBase {
   /** 仅接受本次业务允许的路由名称，刷新页面仍能继续同一业务。 */
   get destination(): string {
     const next = this.$route.query.next;
-    return typeof next === 'string' && (sampleDestinations.indexOf(next) >= 0 || next === 'userregister') ? next : '';
+    return typeof next === 'string' &&
+      (sampleDestinations.indexOf(next) >= 0 || next === 'userregister' || next === 'inventory-rule') ? next : '';
   }
 
   /** 人员注册只能通过本轮管理员账号密码验证进入。 */
   get registrationLogin(): boolean { return this.destination === 'userregister'; }
 
+  /** 人员注册和盘库规则仅使用本轮管理员账号密码验证。 */
+  get adminLogin(): boolean { return this.registrationLogin || this.destination === 'inventory-rule'; }
+
   /** 根据原始留样、取样入口展示当前操作名称。 */
   get operationLabel(): string {
     if (this.registrationLogin) return '人员注册';
+    if (this.destination === 'inventory-rule') return '盘库规则设置';
     return this.destination.indexOf('stockout') === 0 ? '取样' : '留样';
   }
 
@@ -209,7 +214,7 @@ export default class TerminalLogin extends AbpBase {
 
   /** 选择登录方式时清理摄像头和此前的提示，不自动触发识别。 */
   async changeMethod(method: string) {
-    if (this.registrationLogin && method !== 'password') return;
+    if (this.adminLogin && method !== 'password') return;
     if (this.submitting || this.method === method) return;
     this.generation++;
     this.closeCamera();
@@ -375,7 +380,7 @@ export default class TerminalLogin extends AbpBase {
   /** 完成一种身份验证、初始化 WMS 会话，再继续已选择的样品业务。 */
   async submit() {
     if (this.submitting || !this.destination) return;
-    if (this.registrationLogin && this.method !== 'password') return;
+    if (this.adminLogin && this.method !== 'password') return;
     this.errorMessage = '';
     if (this.method === 'password' && (!this.account.trim() || !this.password)) {
       this.errorMessage = '请输入账号和密码。';
@@ -403,12 +408,12 @@ export default class TerminalLogin extends AbpBase {
       if (generation !== this.generation) return;
       const user = this.$store.state.session.user;
       if (!user || !user.id) throw new Error('missing session user');
+      if (this.adminLogin && !isTerminalAdmin(user)) {
+        this.clearSession();
+        this.errorMessage = '当前账号不是管理员，请使用管理员账号登录。';
+        return;
+      }
       if (this.registrationLogin) {
-        if (!isTerminalAdmin(user)) {
-          this.clearSession();
-          this.errorMessage = '当前账号不是管理员，请使用管理员账号登录。';
-          return;
-        }
         await checkRegistrationAccess(this.request.token);
         if (generation !== this.generation) return;
       }

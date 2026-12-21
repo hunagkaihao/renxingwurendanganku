@@ -1,0 +1,358 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Lion.AbpPro.Extension.Customs.Dtos;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Volo.Abp;
+using Volo.Abp.Data;
+using Volo.Abp.MultiTenancy;
+using Volo.Abp.SettingManagement;
+using Volo.Abp.Settings;
+using Volo.Abp.Uow;
+using WarehouseManagement.Cells;
+using WarehouseManagement.Checks.Dto;
+using WarehouseManagement.Settings;
+using WarehouseManagement.StockTasks;
+using WarehouseManagement.StockTasks.Aggregates;
+using WarehouseManagement.WcsTasks.Dto;
+using Check = WarehouseManagement.Checks.Aggregates.Check;
+using TaskStatus = WarehouseManagement.StockTasks.TaskStatus;
+
+namespace WarehouseManagement.Checks;
+
+public partial class CheckAppService : IInventoryRuleAppService
+{
+    /// <summary>持久化的盘库规则，关停代次用于阻止快速重新开启后续跑旧任务。</summary>
+    private sealed class InventoryRule : InventoryRuleDto
+    {
+        /// <summary>每次由开启切换为关闭时更新。</summary>
+        public string StopGeneration { get; set; } = "initial";
+    }
+
+    /// <summary>读取已保存的规则与可选物理列，仅供管理员使用。</summary>
+    [Authorize(Roles = "admin")]
+    public virtual async Task<InventoryRuleViewDto> GetInventoryRuleAsync()
+    {
+        using var host = CurrentTenant.Change(null);
+        var rule = await ReadInventoryRuleAsync();
+        return await BuildRuleViewAsync(rule);
+    }
+
+    /// <summary>保存全库规则，关闭时记录停止代次并保留已下发的当前库位。</summary>
+    [Authorize(Roles = "admin")]
+    [UnitOfWork(IsDisabled = true)]
+    public virtual async Task<InventoryRuleViewDto> SaveInventoryRuleAsync(InventoryRuleDto input)
+    {
+        using var host = CurrentTenant.Change(null);
+        using var gate = AcquireInventoryLock();
+        using var uow = UnitOfWorkManager.Begin(requiresNew: true, isTransactional: true);
+        var rule = await ReadInventoryRuleAsync();
+        var available = await GetAvailableColumnsAsync();
+        var columns = input.Columns.Distinct().OrderBy(column => column).ToArray();
+        // 保留已存但刚从仓库资料移除的选项，便于管理员先关闭总开关再修正规则。
+        if (columns.Except(available).Except(rule.Columns).Any())
+            throw new UserFriendlyException("请选择仓库中存在的物理列");
+
+        if (rule.Enabled && !input.Enabled)
+            rule.StopGeneration = Guid.NewGuid().ToString("N");
+        rule.Enabled = input.Enabled;
+        rule.DayOfMonth = input.DayOfMonth;
+        rule.TimeOfDay = input.TimeOfDay;
+        rule.Columns = columns;
+        await LazyServiceProvider.LazyGetRequiredService<ISettingManager>()
+            .SetGlobalAsync(WarehouseManagementSettings.InventoryRule, JsonSerializer.Serialize(rule));
+        await uow.CompleteAsync();
+        return new InventoryRuleViewDto
+        {
+            Enabled = rule.Enabled, DayOfMonth = rule.DayOfMonth, TimeOfDay = rule.TimeOfDay,
+            Columns = rule.Columns, AvailableColumns = available
+        };
+    }
+
+    /// <summary>将手工盘点计划加入逐库位队列。仅在总开关开启且仓库没有执行任务时受理。</summary>
+    [AllowAnonymous]
+    [UnitOfWork(IsDisabled = true)]
+    public virtual async Task<CheckExecuteResultDto> SetAsExecutingAsync(IdIntInput input)
+    {
+        using var gate = AcquireInventoryLock();
+        using var uow = UnitOfWorkManager.Begin(requiresNew: true, isTransactional: true);
+        var rule = await ReadInventoryRuleAsync();
+        if (!rule.Enabled)
+            throw new UserFriendlyException("盘点总开关已关闭");
+        if (!_wcsApiManager.WCSSimulation && !_wcsApiManager.WCSEnable)
+            throw new UserFriendlyException("WCS 未启用，暂不能执行盘点");
+        using (LazyServiceProvider.LazyGetRequiredService<IDataFilter>().Disable<IMultiTenant>())
+        {
+            if (await _stockTaskManager.ExistInOutManage() || (await _checkManagement.GetExcetingCheck()).Count != 0)
+                throw new UserFriendlyException("仓库存在活动任务，暂不能执行盘点");
+        }
+
+        var check = await _checkRepository.FindByIdAsync(input.Id);
+        if (check == null || check.CheckStatus != CheckStatus.Waiting)
+            throw new UserFriendlyException("只有等待执行的盘点计划可以下达");
+
+        var area = check.CheckType switch
+        {
+            CheckType.AnnualCheck => "0-0-0-0-0",
+            CheckType.AreaCodeAuto => check.AreaCode,
+            _ => throw new UserFriendlyException($"盘点类型 {check.CheckType} 暂未实现自动下发")
+        };
+        await QueueInventoryAsync(check, await _cellManager.GetCellsByAreaCode(area), rule.StopGeneration);
+        await uow.CompleteAsync();
+        return new CheckExecuteResultDto
+        {
+            Success = true,
+            Message = "盘点计划已加入逐库位队列",
+            CheckId = check.Id,
+            CheckCode = check.CheckCode,
+            BatchNo = check.BatchNo
+        };
+    }
+
+    /// <summary>WMS 轮询入口。创建到期计划、收取当前位结果或下发下一位，每轮只推进一个阶段。</summary>
+    [RemoteService(false)]
+    [UnitOfWork(IsDisabled = true)]
+    public virtual async Task ProcessInventoryAsync()
+    {
+        using var host = CurrentTenant.Change(null);
+        using var gate = GetInventoryLock().TryAcquire(TimeSpan.FromMilliseconds(250));
+        if (gate == null)
+            return;
+
+        var rule = await ReadInventoryRuleAsync();
+        using var uow = UnitOfWorkManager.Begin(requiresNew: true, isTransactional: true);
+        List<Check> executing;
+        using (LazyServiceProvider.LazyGetRequiredService<IDataFilter>().Disable<IMultiTenant>())
+            executing = await _checkManagement.GetExcetingCheck();
+        var check = executing.FirstOrDefault(plan => plan.StopGeneration != null);
+        if (check == null)
+        {
+            if (executing.Count == 0 && rule.Enabled && (_wcsApiManager.WCSSimulation || _wcsApiManager.WCSEnable))
+                await ScheduleMonthlyInventoryAsync(rule);
+            await uow.CompleteAsync();
+            return;
+        }
+
+        using var tenant = CurrentTenant.Change(check.TenantId);
+        var stocks = (await _stockTaskManager.GetCheckList(check.Id))
+            .OrderBy(stock => stock.Id).ToList();
+        var current = stocks.FirstOrDefault(stock => stock.TaskStatus == TaskStatus.Executing);
+        var pending = stocks.Where(stock => stock.TaskStatus == TaskStatus.WaitingExecute).ToList();
+        bool stopping = !rule.Enabled || check.StopGeneration != rule.StopGeneration;
+        if (current != null)
+        {
+            await ProcessCurrentInventoryCellAsync(current, stopping, uow);
+            return;
+        }
+
+        if (pending.Count == 0 || stopping)
+        {
+            await FinishInventoryAsync(check, pending);
+            await uow.CompleteAsync();
+            return;
+        }
+
+        if (!_wcsApiManager.WCSSimulation && !_wcsApiManager.WCSEnable)
+        {
+            await uow.CompleteAsync();
+            return;
+        }
+
+        current = pending[0];
+        current.TaskStatus = TaskStatus.Executing;
+        current.TaskBeginTime = DateTime.Now.ToString();
+        await _stockTaskManager.UpdateAsync(current);
+        // 先持久化当前位。进程崩溃或通信超时时，下一轮仍可按固定编号查询同一个订单。
+        await uow.CompleteAsync();
+        await DispatchInventoryCellAsync(current);
+    }
+
+    /// <summary>按单库位订单查询现场结果，只在确认结果后结束该库位。</summary>
+    private async Task ProcessCurrentInventoryCellAsync(StockTask current, bool stopping, IUnitOfWork uow)
+    {
+        string orderCode = InventoryCellOrderCode(current.Id);
+        var response = await _wcsApiManager.CheckOrderResult(new CheckOrderResultDto
+        {
+            QueryCode = orderCode,
+            OrderCode = orderCode,
+            CellCode = current.EndCellCode,
+            SimulationExpectedPlateCode = current.MaterialBoxBarcode
+        });
+        var actual = response?.Cells?.FirstOrDefault(cell => cell.OrderCode == orderCode &&
+            _wcsApiManager.ResolveWcsStockCell(cell.CellCode).Code ==
+                _wcsApiManager.ResolveWcsStockCell(current.EndCellCode).Code);
+        if (actual != null)
+        {
+            var result = CompareCheckResult(current.MaterialBoxBarcode, actual);
+            if (result.CanComplete && (_wcsApiManager.WCSSimulation ||
+                (await _wcsApiManager.State(new StockOrderCreateDto { OrderCode = orderCode }))?.Status ==
+                    WcsTasks.WcsTaskStatus.Completed))
+                await CompleteCheckCellAsync(current.Id, result.Flag, result.Remark,
+                    actual.Status == WcsTasks.WcsCheckCellStatus.Scanned ? actual.PlateCode : string.Empty);
+        }
+        await uow.CompleteAsync();
+
+        if (actual == null && !stopping && string.IsNullOrEmpty(current.TaskRemark))
+            await DispatchInventoryCellAsync(current);
+    }
+
+    /// <summary>用相同起止坐标发送单库位指令，并记录 WCS 已受理的回执。</summary>
+    private async Task DispatchInventoryCellAsync(StockTask stock)
+    {
+        string code = InventoryCellOrderCode(stock.Id);
+        var response = await _wcsApiManager.CheckOrderCreate(new CheckOrderCreateDto
+        {
+            QueryCode = code,
+            Priority = 1,
+            Orders = new List<OrderDto> { new() { OrderCode = code, CellCode = stock.EndCellCode } }
+        });
+        using var uow = UnitOfWorkManager.Begin(requiresNew: true, isTransactional: true);
+        var current = await _stockTaskManager.FindByIdAsync(stock.Id);
+        if (response?.Success == true)
+        {
+            current.TaskRemark = code;
+            await _stockTaskManager.UpdateAsync(current);
+        }
+        else
+        {
+            Logger.LogWarning("WCS 未确认盘点库位 {CellCode}，订单 {OrderCode}：{Message}",
+                stock.EndCellCode, code, response?.Message);
+        }
+        await uow.CompleteAsync();
+    }
+
+    /// <summary>同一月份仅创建一个计划，已完成或已关停的计划也占用该月的执行机会。</summary>
+    private async Task ScheduleMonthlyInventoryAsync(InventoryRule rule)
+    {
+        var now = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(8));
+        if (!IsInventoryDue(now, rule))
+            return;
+
+        var dataFilter = LazyServiceProvider.LazyGetRequiredService<IDataFilter>();
+        using (dataFilter.Disable<IMultiTenant>())
+        {
+            if (await _stockTaskManager.ExistInOutManage())
+                return;
+        }
+
+        string code = "MONTHLY-" + now.ToString("yyyyMM", CultureInfo.InvariantCulture);
+        using (dataFilter.Disable<ISoftDelete>())
+        {
+            if (await _checkRepository.FindByCheckCodeAsync(code, includeDetails: false) != null)
+                return;
+        }
+
+        var cells = await _cellManager.GetCellsByAreaCode("0-0-0-0-0");
+        if (rule.Columns.Length > 0)
+            cells = cells.Where(cell => TryGetPhysicalCell(cell, out var coordinates) &&
+                rule.Columns.Contains(coordinates[0])).ToList();
+        if (cells.Count == 0)
+            throw new UserFriendlyException("月度盘点范围内没有可执行的库位");
+
+        var check = await _checkManagement.CreateByAreaCodeAsync(new Check(
+            rule.Columns.Length == 0 ? "0-0-0-0-0" : string.Join(",", rule.Columns))
+        {
+            CheckCode = code,
+            CheckType = CheckType.CircleCheck,
+            AccuracyFlag = 1
+        });
+        await QueueInventoryAsync(check, cells, rule.StopGeneration);
+    }
+
+    /// <summary>北京时间到达当月计划日期和时刻后，当天可创建盘点计划。</summary>
+    internal static bool IsInventoryDue(DateTimeOffset now, InventoryRuleDto rule)
+    {
+        int day = Math.Min(rule.DayOfMonth, DateTime.DaysInMonth(now.Year, now.Month));
+        return now.Day == day &&
+            now.TimeOfDay >= TimeSpan.ParseExact(rule.TimeOfDay, @"hh\:mm", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>冻结选中库位的账面库存，按物理列、面、层、节、位建立待扫描明细。</summary>
+    private async Task QueueInventoryAsync(Check check, IEnumerable<Cell> cells, string stopGeneration)
+    {
+        var ordered = cells.Where(cell => cell.RunStatus != CellRunStatus.Disable).Select(cell =>
+        {
+            string code = _wcsApiManager.ResolveWcsStockCellForDispatch(cell.CellCode).Code;
+            Cell.TryParsePhysicalCellCode(code, out var position);
+            return (Cell: cell, Code: code, Position: position);
+        }).OrderBy(cell => cell.Position[0]).ThenBy(cell => cell.Position[1])
+            .ThenBy(cell => cell.Position[2]).ThenBy(cell => cell.Position[3])
+            .ThenBy(cell => cell.Position[4]).ToList();
+        if (ordered.Count == 0)
+            throw new UserFriendlyException("盘点范围内没有可执行的库位");
+        if (ordered.Any(cell => cell.Cell.RunStatus != CellRunStatus.Enable))
+            throw new UserFriendlyException("盘点范围内存在占用中的库位");
+        if (ordered.Select(cell => cell.Code).Distinct(StringComparer.Ordinal).Count() != ordered.Count)
+            throw new UserFriendlyException("盘点范围内存在重复物理库位，请核对库位资料");
+
+        foreach (var cell in ordered)
+            await ManageCreateCheckByCell(cell.Cell.Id, check.Id, cell.Cell.CellCode, TaskStatus.WaitingExecute);
+
+        check.StopGeneration = stopGeneration;
+        check.BatchNo = check.CheckCode;
+        check.BeginTime = DateTime.Now.ToString();
+        check.CheckStatus = CheckStatus.Executing;
+        await _checkManagement.UpdateAsync(check, true);
+    }
+
+    /// <summary>取消未扫描库位并释放其运行锁，主计划和历史记录标记为停止或完成。</summary>
+    private async Task FinishInventoryAsync(Check check, List<StockTask> pending)
+    {
+        foreach (var stock in pending)
+            await _stockTaskManager.SetAsCancelAsync(stock.Id);
+        if (pending.Count > 0)
+            await _checkDetailRepository.DeleteAsync(detail => detail.CheckId == check.Id);
+
+        var history = (await _checkHisManager.GetHisAsync(check.CheckCode)).FirstOrDefault();
+        history ??= await _checkHisManager.GetHisByIdAsync(await CreateCheckHis(check));
+        check.CheckStatus = pending.Count > 0 ? CheckStatus.Stopped : CheckStatus.Complete;
+        check.FinishTime = DateTime.Now.ToString();
+        check.IsDeleted = true;
+        history.CheckStatus = check.CheckStatus.ToString();
+        history.FinishTime = check.FinishTime;
+        await _checkHisManager.UpdateAsync(history);
+        await _checkManagement.UpdateAsync(check, true);
+    }
+
+    /// <summary>读取全局规则。规则只在 WMS 保存，页面刷新或服务重启后继续生效。</summary>
+    private async Task<InventoryRule> ReadInventoryRuleAsync()
+    {
+        // 开关参与跨实例下发决策，直接读取已提交值，避免使用另一实例的旧缓存。
+        var setting = await LazyServiceProvider.LazyGetRequiredService<ISettingRepository>()
+            .FindAsync(WarehouseManagementSettings.InventoryRule, GlobalSettingValueProvider.ProviderName, null);
+        return JsonSerializer.Deserialize<InventoryRule>(setting?.Value ?? "{}");
+    }
+
+    /// <summary>返回当前规则与从 WMS 库位资料读取的可选列。</summary>
+    private async Task<InventoryRuleViewDto> BuildRuleViewAsync(InventoryRule rule) => new()
+    {
+        Enabled = rule.Enabled, DayOfMonth = rule.DayOfMonth, TimeOfDay = rule.TimeOfDay,
+        Columns = rule.Columns, AvailableColumns = await GetAvailableColumnsAsync()
+    };
+
+    /// <summary>解析当前和历史编码对应的物理坐标，用于列筛选。</summary>
+    private bool TryGetPhysicalCell(Cell cell, out ushort[] coordinates) =>
+        Cell.TryParsePhysicalCellCode(_wcsApiManager.ResolveWcsStockCell(cell.CellCode).Code, out coordinates);
+
+    /// <summary>获取当前仓库实际存在的物理列。</summary>
+    private async Task<int[]> GetAvailableColumnsAsync() =>
+        (await _cellManager.GetCellsByAreaCode("0-0-0-0-0"))
+            .Select(cell => TryGetPhysicalCell(cell, out var position) ? (int)position[0] : 0)
+            .Where(column => column > 0).Distinct().OrderBy(column => column).ToArray();
+
+    /// <summary>获取宿主提供的仓库盘点共享锁。</summary>
+    private IInventoryDispatchLock GetInventoryLock() =>
+        LazyServiceProvider.LazyGetRequiredService<IInventoryDispatchLock>();
+
+    /// <summary>等待当前调度提交，再应用管理员操作。</summary>
+    private IDisposable AcquireInventoryLock() => GetInventoryLock().TryAcquire(TimeSpan.FromSeconds(45))
+        ?? throw new UserFriendlyException("盘点调度正在更新，请稍后重试");
+
+    /// <summary>单库位稳定订单号，同时作为 WCS 查询码。</summary>
+    private static string InventoryCellOrderCode(int stockId) => $"INV-{stockId}";
+}

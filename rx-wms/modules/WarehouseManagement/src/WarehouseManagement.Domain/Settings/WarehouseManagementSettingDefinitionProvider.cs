@@ -6,8 +6,7 @@ public class WarehouseManagementSettingDefinitionProvider : SettingDefinitionPro
 {
     public override void Define(ISettingDefinitionContext context)
     {
-        /* Define module settings here.
-         * Use names from WarehouseManagementSettings class.
-         */
+        context.Add(new SettingDefinition(WarehouseManagementSettings.InventoryRule, "{}")
+            .WithProviders(GlobalSettingValueProvider.ProviderName));
     }
 }

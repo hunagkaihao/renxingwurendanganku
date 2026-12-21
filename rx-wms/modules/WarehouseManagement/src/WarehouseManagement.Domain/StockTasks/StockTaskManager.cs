@@ -1019,10 +1019,11 @@ namespace WarehouseManagement.StockTasks
         {
             return await _stockTaskRepository.InsertAsync(stockTask, true);
         }
-        //获取盘点任务
-        public async Task<List<StockTask>>GetCheckList()
+        /// <summary>读取盘点任务，可按计划 ID 限定查询范围。</summary>
+        public async Task<List<StockTask>> GetCheckList(int? planId = null)
         {
-            return await _stockTaskRepository.GetListAsync(x => x.TaskTypeCode == TaskType.HpAnnualCheck);
+            return await _stockTaskRepository.GetListAsync(x => x.TaskTypeCode == TaskType.HpAnnualCheck &&
+                (!planId.HasValue || x.PlanId == planId.Value));
         }
 
         /// <summary>

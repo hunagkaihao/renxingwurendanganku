@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Volo.Abp;
 using Volo.Abp.Application.Dtos;
+using Volo.Abp.DependencyInjection;
 using Volo.Abp.Uow;
 using Volo.Abp.Users;
 using WarehouseManagement.MaterialBoxs;
@@ -32,7 +33,8 @@ using TaskStatus = WarehouseManagement.StockTasks.TaskStatus;
 namespace WarehouseManagement.Checks
 {
     //[Authorize(WarehouseManagementPermissions.CheckManagement.Default)]
-    public class CheckAppService : WarehouseManagementAppService,
+    [ExposeServices(typeof(CheckAppService), typeof(ICheckAppService), typeof(IInventoryRuleAppService))]
+    public partial class CheckAppService : WarehouseManagementAppService,
          ICheckAppService //implement the ICheckAppService
     {
         //private readonly IRepository<Check, Guid> _checkRepository;
@@ -54,67 +56,6 @@ namespace WarehouseManagement.Checks
         private readonly CheckDetailHisManager _checkDetailHisManager;
         private readonly ICurrentUser _currentUser;
         private readonly TaskHisManager _taskHisManager;
-
-        /// <summary>
-        /// 将 WMS 选中的库位规划为 WCS 可执行的连续扫描段。
-        /// 按物理列、面、层、节分组，再按位号拆分连续区间，避免跨过本次未选中的位置。
-        /// </summary>
-        private List<OrderDto> BuildCheckSegments(int checkId, IReadOnlyCollection<Cell> cells)
-        {
-            List<OrderDto> segments = new();
-            int sequence = 1;
-            bool reverseDirection = false;
-
-            var positions = cells.Where(cell => cell.CellType == CellType.Cell).Select(cell =>
-            {
-                var code = _wcsApiManager.ResolveWcsStockCellForDispatch(cell.CellCode).Code;
-                Cell.TryParsePhysicalCellCode(code, out var parts);
-                return (Code: code, Column: parts[0], Face: parts[1], Layer: parts[2], Section: parts[3], Position: parts[4]);
-            }).ToList();
-            if (positions.Select(cell => cell.Code).Distinct(StringComparer.Ordinal).Count() != positions.Count)
-                throw new UserFriendlyException("盘点范围内存在重复物理库位，请核对库位资料");
-            var groups = positions.GroupBy(cell => (cell.Column, cell.Face, cell.Layer, cell.Section))
-                .OrderBy(group => group.Key);
-
-            foreach (var group in groups)
-            {
-                var orderedCells = group.OrderBy(cell => cell.Position);
-                var continuousCells = new List<(string Code, ushort Position)>();
-
-                void AddSegment()
-                {
-                    if (continuousCells.Count == 0)
-                        return;
-
-                    var start = reverseDirection ? continuousCells[^1] : continuousCells[0];
-                    var end = reverseDirection ? continuousCells[0] : continuousCells[^1];
-
-                    segments.Add(new OrderDto
-                    {
-                        OrderCode = $"{checkId}-{sequence:D4}",
-                        StartCellCode = start.Code,
-                        EndCellCode = end.Code,
-                        Sequence = sequence
-                    });
-
-                    sequence++;
-                    reverseDirection = !reverseDirection;
-                    continuousCells.Clear();
-                }
-
-                foreach (var cell in orderedCells)
-                {
-                    if (continuousCells.Count > 0 && cell.Position != continuousCells[^1].Position + 1)
-                        AddSegment();
-
-                    continuousCells.Add((cell.Code, cell.Position));
-                }
-
-                AddSegment();
-            }
-
-            return segments;
-        }
 
         public CheckAppService(ICheckRepository checkRepository, CheckManager checkManagement
             , IGoodsRepository goodsRepository, ICheckDetailRepository checkDetailRepository
@@ -159,96 +100,9 @@ namespace WarehouseManagement.Checks
             return  base.ObjectMapper.Map<Check, CheckDto>(check);
         }
 
-        /// <summary>
-        /// 执行盘点计划，返回下达结果及计划、WCS 批次标识。
-        /// </summary>
-        /// <param name="input">待执行的盘点计划 ID。</param>
-        /// <returns>WCS 接收任务且计划进入执行中后的结果，不代表盘点完成。</returns>
-        /// <exception cref="UserFriendlyException"></exception>
-        [AllowAnonymous]
-        public async Task<CheckExecuteResultDto> SetAsExecutingAsync(IdIntInput input)
-        {
-            // 盘点期间不允许出入库任务改变现场物料位置，
-            // 否则 WMS 冻结的账面快照会与扫描过程发生并发漂移。
-            if (await _stockTaskManager.ExistInOutManage())
-            {
-                throw new UserFriendlyException("盘点计划下达过程中不允许有物料的出入库任务!");
-            }
-            try
-            {
-                Check mCheckMain = await _checkRepository.FindByIdAsync(input.Id);
-                // 避免同一盘点计划，多次下达。
-                if (mCheckMain.CheckStatus != CheckStatus.Waiting)
-                {
-                    throw new UserFriendlyException("计划不能重复下达!");
-                }
-                List<Cell> cells = mCheckMain.CheckType switch
-                {
-                    // 五个维度均为 0 表示全库盘点。
-                    CheckType.AnnualCheck => await _cellManager.GetCellsByAreaCode("0-0-0-0-0"),
-
-                    // 分区盘点只加载人工选择区域内的库位。
-                    CheckType.AreaCodeAuto => await _cellManager.GetCellsByAreaCode(mCheckMain.AreaCode),
-
-                    _ => throw new UserFriendlyException($"盘点类型 {mCheckMain.CheckType} 暂未实现自动下发")
-                };
-
-                if (cells == null || cells.Count == 0)
-                    throw new UserFriendlyException("盘点范围内没有可执行的库位");
-
-                List<OrderDto> segments = BuildCheckSegments(mCheckMain.Id, cells);
-                if (segments.Count == 0)
-                    throw new UserFriendlyException("盘点范围无法生成有效的连续扫描段");
-
-                // 在向 WCS 下发前逐库位创建 StockTask 和 CheckDetail。
-                // StockTask.ArchiveBoxRfid 与 CheckDetail.StockBarcode 保存此刻的账面绑定，
-                // 这就是本次盘点冻结快照；后续必须与 WCS 回传的现场条码精确比较。
-                foreach (Cell cell in cells)
-                    await ManageCreateCheckByCell(cell.Id, mCheckMain.Id, cell.CellCode);
-
-
-                CheckOrderCreateDto checkOrderCreate = new()
-                {
-                    QueryCode = mCheckMain.CheckCode,
-                    Priority = 1,
-                    Orders = segments
-                };
-
-                ResultWcsTaskDto req = await _wcsApiManager.CheckOrderCreate(checkOrderCreate);
-                if (req == null || !req.Success)
-                    throw new UserFriendlyException(req?.Message ?? "WCS盘点任务下发失败");
-
-                mCheckMain.BatchNo = req.QueryCode;
-                mCheckMain.BeginTime = DateTime.Now.ToString();
-                mCheckMain.CheckStatus = CheckStatus.Executing;
-                await _checkManagement.UpdateAsync(mCheckMain, true);
-
-                return new CheckExecuteResultDto
-                {
-                    Success = true,
-                    Message = "盘点计划下达成功",
-                    CheckId = mCheckMain.Id,
-                    CheckCode = mCheckMain.CheckCode,
-                    BatchNo = mCheckMain.BatchNo
-                };
-            }
-            catch (Exception ex)
-            {
-                var exceptionClassName = ex.GetType().ToString();
-                //如果是自定义异常，则使用原抛出
-                if (!exceptionClassName.Contains("UserFriendlyException"))
-                {
-                    throw new UserFriendlyException("下达盘点任务失败!" + ex.ToString());
-                }
-                else
-                {
-                    throw;
-                }
-            }
-        }
-
         //创建盘点任务
-        public async Task<StockTask> ManageCreateCheckByCell(int cellId, int checkId, string cellCode)
+        public async Task<StockTask> ManageCreateCheckByCell(int cellId, int checkId, string cellCode,
+            TaskStatus initialStatus = TaskStatus.Executing)
         {
             StockTaskDto stockTask = new();
             try
@@ -267,7 +121,7 @@ namespace WarehouseManagement.Checks
                 stockTask.PlanTypeCode = "Check";
                 stockTask.EndCellId = cellId;
                 stockTask.TaskTypeCode = TaskType.HpAnnualCheck;
-                stockTask.TaskStatus = TaskStatus.Executing;
+                stockTask.TaskStatus = initialStatus;
                 stockTask.StartCellId = cellId;
                 stockTask.StartCellCode = cellCode;
                 stockTask.EndCellCode = cellCode;
@@ -534,7 +388,7 @@ namespace WarehouseManagement.Checks
         public virtual async Task<bool> CompleteCheckIfNoActiveDetailsAsync(int checkId)
         {
             Check check = await _checkManagement.GetCheck(checkId);
-            if (check == null || check.CheckStatus != CheckStatus.Executing)
+            if (check == null || check.CheckStatus != CheckStatus.Executing || check.StopGeneration != null)
                 return false;
 
             List<CheckDetail> checkDetails = await _checkDetailManager.GetCheckDetail(checkId);

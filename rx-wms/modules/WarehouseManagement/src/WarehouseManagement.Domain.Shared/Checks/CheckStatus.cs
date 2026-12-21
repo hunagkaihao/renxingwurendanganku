@@ -23,6 +23,8 @@ namespace WarehouseManagement.Checks
         /// <summary>
         /// 已结束；兼容历史状态，盘点结果不再需要人工审核。
         /// </summary>
-        Finish
+        Finish,
+        /// <summary>总开关关闭后结束，已盘库位保留历史。</summary>
+        Stopped
     }
 }

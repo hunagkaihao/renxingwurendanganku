@@ -33,11 +33,11 @@ router.beforeEach((to, from, next) => {
         // 三种登录入口不受旧版单一人脸验证 Cookie 的重定向影响。
         next();
     }
-    else if (to.name === 'userregister') {
-        // 注册页面必须持有真实的管理员会话；服务端再次校验角色和编辑权限。
+    else if (to.name === 'userregister' || to.name === 'inventory-rule') {
+        // 终端管理页面必须持有真实管理员会话，并由服务端再次校验角色。
         const session = router.app && router.app.$store && router.app.$store.state.session;
         if (Util.abp.auth.getToken() && session && isTerminalAdmin(session.user)) next();
-        else next({ name: 'terminal-login', query: { next: 'userregister' }, replace: true });
+        else next({ name: 'terminal-login', query: { next: to.name }, replace: true });
     }
     else if (to.name === 'manual-inventory') {
         const session = router.app && router.app.$store && router.app.$store.state.session;

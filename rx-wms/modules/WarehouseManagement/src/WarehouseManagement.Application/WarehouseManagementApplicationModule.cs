@@ -5,12 +5,14 @@ using System.Net.Http;
 using WarehouseManagement.StockTasks;
 using Volo.Abp.Modularity;
 using Volo.Abp.Application;
+using Volo.Abp.SettingManagement;
 
 namespace WarehouseManagement;
 
 [DependsOn(
     typeof(WarehouseManagementDomainModule),
     typeof(WarehouseManagementApplicationContractsModule),
+    typeof(AbpSettingManagementDomainModule),
     typeof(AbpDddApplicationModule),
     typeof(AbpAutoMapperModule)
     )]

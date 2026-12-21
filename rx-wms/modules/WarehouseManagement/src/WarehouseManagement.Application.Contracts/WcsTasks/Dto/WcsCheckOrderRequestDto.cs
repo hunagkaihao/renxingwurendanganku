@@ -9,7 +9,7 @@ public class WcsCheckOrderRequestDto
     /// <summary>扫描段唯一订单号。</summary>
     public string OrderCode { get; set; }
 
-    /// <summary>整个盘点计划共享的查询码。</summary>
+    /// <summary>盘点结果查询码。逐库位下发时每个订单使用独立查询码。</summary>
     public string QueryCode { get; set; }
 
     /// <summary>扫描段起始库位。</summary>

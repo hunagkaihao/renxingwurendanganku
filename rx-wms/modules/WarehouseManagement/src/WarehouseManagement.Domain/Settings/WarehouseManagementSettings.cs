@@ -4,7 +4,6 @@ public static class WarehouseManagementSettings
 {
     public const string GroupName = "WarehouseManagement";
 
-    /* Add constants for setting names. Example:
-     * public const string MySettingName = GroupName + ".MySettingName";
-     */
+    /// <summary>月度盘库规则及停止代次的全局设置键。</summary>
+    public const string InventoryRule = GroupName + ".InventoryRule";
 }

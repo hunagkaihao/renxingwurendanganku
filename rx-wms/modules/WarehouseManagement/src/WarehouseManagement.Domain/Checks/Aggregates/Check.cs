@@ -1,10 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Volo.Abp.Domain.Entities.Auditing;
 using Volo.Abp.MultiTenancy;
+using Volo.Abp.Data;
 
 namespace WarehouseManagement.Checks.Aggregates
 {
@@ -75,6 +77,13 @@ namespace WarehouseManagement.Checks.Aggregates
         /// 准确性标识
         /// </summary>
         public int AccuracyFlag { get; set; }
+        /// <summary>开始逐库位盘点时的停止代次。空值表示升级前已下发扫描范围的计划。</summary>
+        [NotMapped]
+        public string StopGeneration
+        {
+            get => this.GetProperty<string>(nameof(StopGeneration));
+            set => this.SetProperty(nameof(StopGeneration), value);
+        }
         /// <summary>
         /// 盘点计划明细
         /// </summary>

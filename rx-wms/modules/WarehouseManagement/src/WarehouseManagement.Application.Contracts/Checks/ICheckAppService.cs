@@ -19,7 +19,7 @@ namespace WarehouseManagement.Checks
         /// 将计划设置为执行
         /// </summary>
         /// <param name="input">待执行的盘点计划 ID。</param>
-        /// <returns>下达结果及计划、WCS 批次标识；失败沿用 HTTP 错误响应。</returns>
+        /// <returns>排队结果及盘点计划标识。</returns>
         Task<CheckExecuteResultDto> SetAsExecutingAsync(IdIntInput input);
 
         Task<PagedResultDto<CheckDto>> GetPagingListAsync(PagingCheckListInput input);

@@ -7,6 +7,10 @@
         <div><strong>智慧无人库</strong><span class="portal-brand-caption">样品自助服务终端</span></div>
       </div>
       <nav class="portal-tools" aria-label="终端工具">
+        <router-link class="portal-tool" title="盘库规则设置" aria-label="盘库规则设置"
+          :to="{ name: 'terminal-login', query: { next: 'inventory-rule' } }">
+          <Icon type="md-settings" size="22" aria-hidden="true" /><span>盘库规则设置</span>
+        </router-link>
         <button type="button" class="portal-status" @click="openStatus"
           :class="{ 'is-offline': !serviceConnect }">
           <span class="portal-status-dot"></span>

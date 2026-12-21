@@ -167,6 +167,13 @@ export const userregister = {
     },
     component: () => import('../views/client/terminal-register.vue')
 };
+// 一体机管理员盘库规则页面。
+const inventoryRule = {
+    path: '/inventory-rule',
+    name: 'inventory-rule',
+    meta: { title: '盘库规则设置' },
+    component: () => import('../views/client/inventory-rule.vue')
+};
 // 留样和取样共用的管理员库存补录页。
 const manualInventory = {
     path: '/manual-inventory',
@@ -267,6 +274,7 @@ export const routers = [
     batin,
     userregister,
     manualInventory,
+    inventoryRule,
     checktask,
     ...appRouters,
     otherRouters

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using WarehouseManagement.Checks;
 
 namespace Lion.AbpPro
 {
@@ -12,6 +13,7 @@ namespace Lion.AbpPro
         public void ConfigureServices(IServiceCollection services)
         {
             services.AddApplication<AbpProHttpApiHostModule>();
+            services.AddTransient<IInventoryDispatchLock, InventoryDispatchLock>();
             services.AddHostedService<ScheduledDemoJob>();
         }
 
