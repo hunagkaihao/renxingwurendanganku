@@ -201,16 +201,42 @@ export async function readSampleTaskHistory(barcode: string, cancelToken?: Cance
     return response.data.items.map(sampleTask).filter(task => task.materialBarcode === sampleBarcode(barcode));
 }
 
-/** 一次读取实际柜门和用于留样选择的空闲货架库位。 */
-export async function readSampleLocations(cancelToken?: CancelToken): Promise<{ stations: SampleCell[], rackCells: SampleCell[] }> {
+/** 读取 WMS 登记的柜门和库位，供各页面按业务状态筛选。 */
+export async function readSampleCells(cancelToken?: CancelToken): Promise<SampleCell[]> {
     const response = await Ajax.post('/api/Cells/all', {}, requestConfig(cancelToken));
     if (!response.data || !Array.isArray(response.data.items)) throw new Error('柜门和库位清单响应格式不正确。');
-    const cells: SampleCell[] = response.data.items;
+    return response.data.items;
+}
+
+/** 一次读取实际柜门和用于留样选择的空闲货架库位。 */
+export async function readSampleLocations(cancelToken?: CancelToken): Promise<{ stations: SampleCell[], rackCells: SampleCell[] }> {
+    const cells = await readSampleCells(cancelToken);
     return {
         stations: cells.filter(cell => cell.cellType === 'Station'),
         rackCells: cells.filter(cell => cell.cellType === 'Cell' && cell.warehouseId === 1 &&
             cell.runStatus === 'Enable' && cell.cellStatus === 'Nohave' && !sampleBarcode(cell.materialCode))
     };
+}
+
+/** 从 WMS 库位保留原始编码，并把五段数字转换成下拉选项的显示值。 */
+export function rackLocations(cells: SampleCell[]) {
+    return cells.filter(cell => /^(?:\d+-){4}\d+$/.test(cell.cellCode))
+        .map(cell => ({ code: cell.cellCode, parts: cell.cellCode.split('-').map(part => String(Number(part))) }));
+}
+
+/** 取得每段可选数字，只保留与前面各段匹配的实际库位。 */
+export function rackOptions(locations: ReturnType<typeof rackLocations>, selection: string[]) {
+    return selection.map((_, index) => {
+        const prefix = selection.slice(0, index);
+        const matches = locations.filter(location => prefix.every((part, previous) => location.parts[previous] === part));
+        return Array.from(new Set(matches.map(location => location.parts[index]))).sort((left, right) => Number(left) - Number(right));
+    });
+}
+
+/** 五段选择唯一对应一个库位时，返回 WMS 原始库位码。 */
+export function selectedRackCode(locations: ReturnType<typeof rackLocations>, selection: string[]): string {
+    const matches = locations.filter(location => location.parts.every((part, index) => part === selection[index]));
+    return matches.length === 1 ? matches[0].code : '';
 }
 
 /** 按库位编码、库位名称或实物条码关键字分页读取在库样品。 */

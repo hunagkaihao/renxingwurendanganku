@@ -230,7 +230,7 @@ import { isTerminalAdmin } from '../../lib/terminal-registration';
 import { SampleTask, SampleCell, sampleBarcode, sampleTaskMatches, sampleTaskEnded,
   sampleTaskStep, sampleTaskLabel, readSampleTasks, readSampleTaskHistory, readSampleLocations, readSampleInventory,
   beginSampleDeposit, advanceSampleDeposit, cancelSampleDeposit, openReservedSampleDoor, dispatchSampleOut, authorizeSampleDoor, sampleWorkflowError, readRetentionRefreshInterval, readSamplingRefreshInterval,
-  sampleWindowRows } from '../../lib/sample-workflow';
+  sampleWindowRows, rackLocations, rackOptions, selectedRackCode } from '../../lib/sample-workflow';
 
 /** 四个终端路由共用真实 WMS 流程，避免旧接口、柜门编号及进度逻辑分叉。 */
 @Component({ components: { SampleCabinets, TerminalKeyboard } })
@@ -405,21 +405,15 @@ export default class SampleWorkflow extends AbpBase {
   /** 将空闲库位按类型筛选，选项按数字展示，提交保留原库位码。 */
   get matchingRackLocations() {
     const model = this.inboundCellModel;
-    return this.rackCells.filter(cell => (!model || cell.cellModel === model) && /^(?:\d+-){4}\d+$/.test(cell.cellCode))
-      .map(cell => ({ code: cell.cellCode, parts: cell.cellCode.split('-').map(part => String(Number(part))) }));
+    return rackLocations(this.rackCells.filter(cell => !model || cell.cellModel === model));
   }
   /** 每段只显示与之前各段相符的空闲库位选项。 */
   get rackLocationOptions() {
-    return this.rackLocationLabels.map((_, index) => {
-      const prefix = this.inboundCellParts.slice(0, index);
-      const locations = this.matchingRackLocations.filter(location => prefix.every((part, previous) => location.parts[previous] === part));
-      return Array.from(new Set(locations.map(location => location.parts[index]))).sort((left, right) => Number(left) - Number(right));
-    });
+    return rackOptions(this.matchingRackLocations, this.inboundCellParts);
   }
   /** 从完整的五段选择取得实际库位码。 */
   get inboundCellCode(): string {
-    const matches = this.matchingRackLocations.filter(location => location.parts.every((part, index) => part === this.inboundCellParts[index]));
-    return matches.length === 1 ? matches[0].code : '';
+    return selectedRackCode(this.matchingRackLocations, this.inboundCellParts);
   }
   /** 改变任意一段时清空后续各段。 */
   setRackLocationPart(index: number, event: Event) {
