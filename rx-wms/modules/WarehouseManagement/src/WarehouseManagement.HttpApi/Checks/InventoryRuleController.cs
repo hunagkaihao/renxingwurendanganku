@@ -6,7 +6,7 @@ using WarehouseManagement.Checks.Dto;
 namespace WarehouseManagement.Checks;
 
 /// <summary>一体机管理员查询和保存仓库盘库规则的接口。</summary>
-[Authorize(Roles = "admin")]
+[Authorize]
 [Route("api/Checks/inventory-rule")]
 public class InventoryRuleController : WarehouseManagementController
 {

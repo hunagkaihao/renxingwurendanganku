@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Volo.Abp;
+using Volo.Abp.Authorization;
 using Volo.Abp.Data;
 using Volo.Abp.MultiTenancy;
 using Volo.Abp.SettingManagement;
@@ -35,19 +36,19 @@ public partial class CheckAppService : IInventoryRuleAppService
     }
 
     /// <summary>读取已保存的规则与可选物理列，仅供管理员使用。</summary>
-    [Authorize(Roles = "admin")]
     public virtual async Task<InventoryRuleViewDto> GetInventoryRuleAsync()
     {
+        EnsureInventoryRuleAdmin();
         using var host = CurrentTenant.Change(null);
         var rule = await ReadInventoryRuleAsync();
         return await BuildRuleViewAsync(rule);
     }
 
     /// <summary>保存全库规则，关闭时记录停止代次并保留已下发的当前库位。</summary>
-    [Authorize(Roles = "admin")]
     [UnitOfWork(IsDisabled = true)]
     public virtual async Task<InventoryRuleViewDto> SaveInventoryRuleAsync(InventoryRuleDto input)
     {
+        EnsureInventoryRuleAdmin();
         using var host = CurrentTenant.Change(null);
         using var gate = AcquireInventoryLock();
         using var uow = UnitOfWorkManager.Begin(requiresNew: true, isTransactional: true);
@@ -72,6 +73,13 @@ public partial class CheckAppService : IInventoryRuleAppService
             Enabled = rule.Enabled, DayOfMonth = rule.DayOfMonth, TimeOfDay = rule.TimeOfDay,
             Columns = rule.Columns, AvailableColumns = available
         };
+    }
+
+    /// <summary>使用与一体机会话一致的 ABP 角色声明保护规则查询和保存。</summary>
+    private void EnsureInventoryRuleAdmin()
+    {
+        if (!_currentUser.IsAuthenticated || !_currentUser.IsInRole("admin"))
+            throw new AbpAuthorizationException("请使用管理员账号登录后设置盘库规则。");
     }
 
     /// <summary>将手工盘点计划加入逐库位队列。仅在总开关开启且仓库没有执行任务时受理。</summary>
