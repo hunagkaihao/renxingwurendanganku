@@ -28,7 +28,8 @@ namespace ClientApi
                     try
                     {
                         ILoggerRepository repository = LogManager.GetRepository(Assembly.GetEntryAssembly());
-                        XmlConfigurator.Configure(repository, new FileInfo("log4net.config"));
+                        // 日志配置随程序发布，从程序目录读取，避免 Windows 服务的工作目录影响加载。
+                        XmlConfigurator.Configure(repository, new FileInfo(Path.Combine(AppContext.BaseDirectory, "log4net.config")));
                         logger = new Logger();
                         log = LogManager.GetLogger(MethodBase.GetCurrentMethod().DeclaringType);
                     }
