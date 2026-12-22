@@ -237,7 +237,7 @@ Wcs:
   # 库位布局与坐标换算参数
 
   # 密集架总列数，含固定列，需大于 1。
-  MjjColCnt: 3
+  MjjColCnt: 25
   # 固定列位置：Left / Right / Middle（代码比较时转为小写）；按面对屏幕的方向区分左右。
   MjjFixColPos: "Right"
 
