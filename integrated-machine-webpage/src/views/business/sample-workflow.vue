@@ -163,7 +163,8 @@
         <p v-if="stationError" class="workflow-error" role="alert">{{ stationError }}</p>
         <sample-cabinets :operation="operation" :rows="stationWindowRows" :read-only="wmsOnly"
           :selected-task-id="selectedTaskId" :task-for-station="taskForStation" :can-select-task="canSelectCabinetTask"
-          @select-task="selectCabinetTask" />
+          :can-check-reopen="canCheckSampleOutReopen"
+          @select-task="selectCabinetTask" @check-reopen="checkSampleOutReopen" />
         <section v-if="!wmsOnly && otherStations.length" class="workflow-station-layer">
           <header class="workflow-section-title"><h3>其他已配置柜门</h3><span>{{ otherStations.length }} 个</span></header>
           <div class="workflow-stations"><button v-for="station in otherStations" :key="station.id" type="button"
@@ -174,6 +175,23 @@
         </section>
       </section>
     </main>
+    <Modal :value="!!sampleOutReopenConfirmation" title="确认重新打开取样柜门" :mask-closable="false" :closable="false"
+      :transfer="false" @on-cancel="cancelSampleOutReopen">
+      <template v-if="sampleOutReopenConfirmation">
+        <p>柜门 {{ sampleOutReopenConfirmation.endCellCode }} 已关闭，检测到柜内仍有样品。</p>
+        <dl class="reserved-door-details">
+          <dt>取样任务</dt><dd>{{ sampleOutReopenConfirmation.id }}</dd>
+          <dt>实物条码</dt><dd>{{ sampleOutReopenConfirmation.materialBarcode }}</dd>
+        </dl>
+        <p v-if="sampleOutReopenError" class="workflow-error" role="alert">{{ sampleOutReopenError }}</p>
+      </template>
+      <template slot="footer">
+        <button type="button" class="reserved-door-cancel" :disabled="doorPending" @click="cancelSampleOutReopen">取消</button>
+        <button type="button" class="reserved-door-confirm" :disabled="doorPending" @click="confirmSampleOutReopen">
+          {{ doorPending ? '正在请求…' : '确认开门' }}
+        </button>
+      </template>
+    </Modal>
     <Modal :value="!!reservedDoorConfirmation" title="确认打开预约柜门" :mask-closable="false" :closable="false"
       :transfer="false" @on-cancel="cancelReservedDoorOpen">
       <template v-if="reservedDoorConfirmation">
@@ -239,7 +257,7 @@ import { isTerminalAdmin } from '../../lib/terminal-registration';
 import { SampleTask, SampleCell, sampleBarcode, sampleTaskMatches, sampleTaskEnded,
   sampleTaskStep, sampleTaskLabel, readSampleTasks, readSampleTaskHistory, readSampleLocations, readSampleInventory,
   beginSampleDeposit, advanceSampleDeposit, cancelSampleDeposit, openReservedSampleDoor, dispatchSampleOut, authorizeSampleDoor, sampleWorkflowError, readRetentionRefreshInterval, readSamplingRefreshInterval,
-  sampleWindowRows, rackLocations, rackOptions, selectedRackCode } from '../../lib/sample-workflow';
+  sampleWindowRows, rackLocations, rackOptions, selectedRackCode, readSampleOutDoorReopen, reopenSampleOutDoor } from '../../lib/sample-workflow';
 
 /** 四个终端路由共用真实 WMS 流程，避免旧接口、柜门编号及进度逻辑分叉。 */
 @Component({ components: { SampleCabinets, TerminalKeyboard } })
@@ -284,6 +302,10 @@ export default class SampleWorkflow extends AbpBase {
   reservedDoorConfirmation: SampleTask | null = null;
   /** 确认弹窗内提示的开门失败原因。 */
   reservedDoorError = '';
+  /** 待操作人确认的原取样任务和柜门快照。 */
+  sampleOutReopenConfirmation: SampleTask | null = null;
+  /** 确认时柜门状态变化或 WCS 拒绝开锁的反馈。 */
+  sampleOutReopenError = '';
   /** 操作人手动确认时的预约快照。 */
   manualDepositConfirmation: SampleTask | null = null;
   /** 手动检查并下发的请求状态。 */
@@ -387,6 +409,11 @@ export default class SampleWorkflow extends AbpBase {
       && ['WaitingExecute', 'Error', 'Unknown'].indexOf(task.taskStatusString) < 0
       && this.authorizedDoorIds.indexOf(task.id) < 0;
   }
+  /** 取样模式允许点击实体空闲柜门，实际开门条件由 WMS 和 PLC 复核。 */
+  get canCheckSampleOutReopen() {
+    return this.direction === 'out' && !this.wmsOnly && this.tasksFresh && this.alive &&
+      !this.doorPending && !this.submitting && !this.sampleOutReopenConfirmation;
+  }
   /** 步骤描述只表达业务阶段，不推测具体 PLC 动作完成。 */
   get steps() {
     return this.direction === 'in'
@@ -470,6 +497,42 @@ export default class SampleWorkflow extends AbpBase {
       this.closeKeyboard();
       this.reservedDoorError = '';
       this.reservedDoorConfirmation = { ...task };
+    }
+  }
+  /** 读取原取样和现场信号，符合条件时弹出二次确认。 */
+  async checkSampleOutReopen(doorCode: string) {
+    if (!this.canCheckSampleOutReopen) return;
+    this.doorPending = true;
+    this.stationError = '';
+    this.sampleOutReopenError = '';
+    try {
+      const task = await readSampleOutDoorReopen(doorCode, this.cancellation!.token);
+      if (this.alive) this.sampleOutReopenConfirmation = task;
+    } catch (error) {
+      if (this.alive && !axios.isCancel(error)) this.stationError = sampleWorkflowError(error);
+    } finally {
+      if (this.alive) this.doorPending = false;
+    }
+  }
+  /** 关闭重开确认，保留原取样记录。 */
+  cancelSampleOutReopen() {
+    if (!this.doorPending) this.sampleOutReopenConfirmation = null;
+  }
+  /** 用户确认后只请求原柜门开锁，等待设备动作。 */
+  async confirmSampleOutReopen() {
+    const task = this.sampleOutReopenConfirmation;
+    if (!task || !this.alive || this.doorPending) return;
+    this.doorPending = true;
+    this.sampleOutReopenError = '';
+    try {
+      await reopenSampleOutDoor(task.id, task.endCellCode, this.cancellation!.token);
+      if (!this.alive) return;
+      this.sampleOutReopenConfirmation = null;
+      this.notice = '柜门 ' + task.endCellCode + ' 开门请求已发送，请等待柜门打开。';
+    } catch (error) {
+      if (this.alive && !axios.isCancel(error)) this.sampleOutReopenError = sampleWorkflowError(error);
+    } finally {
+      if (this.alive) this.doorPending = false;
     }
   }
   /** 取消二次确认，保留现有预约状态。 */

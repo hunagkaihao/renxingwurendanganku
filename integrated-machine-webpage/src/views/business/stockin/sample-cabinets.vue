@@ -43,6 +43,8 @@ export default class SampleCabinets extends AbpBase {
   @Prop({ type: Function, required: true }) taskForStation!: (station: SampleCell) => SampleTask | null;
   /** 主页面可按操作和预约状态限制柜门点击。 */
   @Prop({ type: Function, default: null }) canSelectTask!: ((task: SampleTask) => boolean) | null;
+  /** 当前页面是否允许通过空闲柜门卡片查询取样重开条件。 */
+  @Prop({ type: Boolean, default: false }) canCheckReopen!: boolean;
   /** 仅查询时高亮的实体槽位门号。 */
   previewCode = '';
 
@@ -61,11 +63,12 @@ export default class SampleCabinets extends AbpBase {
     return !!task && task.id === this.selectedTaskId;
   }
 
-  /** 查询模式允许查看槽位，业务模式要求有符合当前操作条件的任务。 */
+  /** 活动柜门选择任务，取样空闲柜门可查询是否能重开。 */
   canSelectWindow(window: SampleWindow): boolean {
     if (this.readOnly) return true;
     const task = window.station && this.taskForStation(window.station);
-    return !!task && (!this.canSelectTask || this.canSelectTask(task));
+    return task ? !this.canSelectTask || this.canSelectTask(task)
+      : this.canCheckReopen && !!window.station && window.station.runStatus === 'Enable';
   }
 
   /** 点击只把任务交给主页面，由主页面展示相应操作。 */
@@ -77,6 +80,7 @@ export default class SampleCabinets extends AbpBase {
     }
     const task = window.station && this.taskForStation(window.station);
     if (task) this.$emit('select-task', task);
+    else if (window.station) this.$emit('check-reopen', window.station.cellCode);
   }
 }
 </script>

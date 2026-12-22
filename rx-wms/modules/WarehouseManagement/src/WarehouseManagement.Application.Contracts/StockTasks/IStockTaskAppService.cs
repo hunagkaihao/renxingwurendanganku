@@ -143,6 +143,12 @@ namespace WarehouseManagement.StockTasks
         //通过任务ID开门
         Task ControlDoorOpen (int stockId);
 
+        /// <summary>核对已完成的取样任务及关门有料信号，供终端显示重开确认。</summary>
+        Task<StockTaskDto> GetSampleOutDoorReopenAsync(string doorCode);
+
+        /// <summary>复核终端确认的取样任务并请求 WCS 打开对应柜门。</summary>
+        Task ReopenSampleOutDoorAsync(int taskId, string doorCode);
+
         //强制完成任务
         Task ForceComplete(int stockId);
 

@@ -51,6 +51,11 @@ namespace WarehouseManagement.WcsTasks
             _httpClientFactory.PostAsync<object, DepositDoorState>("TTWCS",
                 $"{WCSServer}/wcs/dispatch/device/openDoor?doorCode={Uri.EscapeDataString(doorCode)}&reservationId={reservationId}", new object());
 
+        /// <summary>按原取样柜门号请求手动开锁，无需创建留样预约或出库订单。</summary>
+        public Task<DepositDoorState> ReopenSampleOutDoorAsync(string doorCode) =>
+            _httpClientFactory.PostAsync<object, DepositDoorState>("TTWCS",
+                $"{WCSServer}/wcs/dispatch/device/openDoor?doorCode={Uri.EscapeDataString(doorCode)}", new object());
+
         /// <summary>手动确认时读取预约门信号，由 WCS 在 PLC 模拟中先关闭该预约的柜门。</summary>
         public Task<DepositDoorState> ConfirmDepositDoorAsync(string doorCode, int reservationId) =>
             _httpClientFactory.PostAsync<object, DepositDoorState>("TTWCS",

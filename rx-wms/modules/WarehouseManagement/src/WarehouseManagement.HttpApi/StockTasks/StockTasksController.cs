@@ -230,6 +230,18 @@ namespace WarehouseManagement.StockTasks
         {
             await _stockTaskAppService.ControlDoorOpen(stockId);
         }
+
+        /// <summary>获取柜门当前可以重开的已完成取样任务。</summary>
+        [Authorize]
+        [HttpGet("sampleOut/reopenDoor")]
+        public Task<StockTaskDto> GetSampleOutDoorReopenAsync(string doorCode) =>
+            _stockTaskAppService.GetSampleOutDoorReopenAsync(doorCode);
+
+        /// <summary>终端确认取样任务和柜门后，请求按门号重新开锁。</summary>
+        [Authorize]
+        [HttpPost("sampleOut/reopenDoor")]
+        public Task ReopenSampleOutDoorAsync(int taskId, string doorCode) =>
+            _stockTaskAppService.ReopenSampleOutDoorAsync(taskId, doorCode);
         [HttpPost("taskAssign")]
         [SwaggerOperation(summary: "一体机任务自动分配", Tags = new[] { "StockTasks" })]
         public async Task TaskAssign(int stockId)

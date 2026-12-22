@@ -307,6 +307,19 @@ export async function dispatchSampleOut(barcode: string, cellCode: string, cance
     return sampleTask(response.data);
 }
 
+/** 按柜门查询最新已完成的取样和当前传感器状态，供用户确认。 */
+export async function readSampleOutDoorReopen(doorCode: string, cancelToken?: CancelToken): Promise<SampleTask> {
+    const query = new URLSearchParams({ doorCode });
+    const response = await Ajax.get('/api/StockTasks/sampleOut/reopenDoor?' + query.toString(), requestConfig(cancelToken));
+    return sampleTask(response.data);
+}
+
+/** 将用户确认的任务号与门号一起提交，服务端重新核对后发送开锁请求。 */
+export async function reopenSampleOutDoor(taskId: number, doorCode: string, cancelToken?: CancelToken): Promise<void> {
+    const query = new URLSearchParams({ taskId: String(taskId), doorCode });
+    await Ajax.post('/api/StockTasks/sampleOut/reopenDoor?' + query.toString(), {}, requestConfig(cancelToken));
+}
+
 /** 提交实物已放入或取走的密集架库存补录，保留完整条码。 */
 export async function adjustManualInventory(barcode: string, cellCode: string, isStockIn: boolean): Promise<void> {
     const materialBarcode = sampleBarcode(barcode);

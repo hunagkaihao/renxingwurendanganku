@@ -1424,6 +1424,76 @@ namespace WarehouseManagement.StockTasks
                 throw new UserFriendlyException("任务不存在");
             }
         }
+        /// <summary>读取当前可重新开锁的取样任务，供一体机显示柜门号和条码进行二次确认。</summary>
+        [Authorize]
+        public virtual async Task<StockTaskDto> GetSampleOutDoorReopenAsync(string doorCode)
+        {
+            var task = await FindSampleOutDoorReopenTaskAsync(doorCode);
+            await EnsureSampleOutDoorClosedWithMaterialAsync(doorCode);
+            return ObjectMapper.Map<StockTask, StockTaskDto>(task);
+        }
+
+        /// <summary>二次确认后重新核对原任务和现场信号，并请求 WCS 按门号开锁。</summary>
+        [Authorize]
+        [UnitOfWork(IsDisabled = true)]
+        public virtual async Task ReopenSampleOutDoorAsync(int taskId, string doorCode)
+        {
+            using var unit = _unitOfWorkManager.Begin(requiresNew: true, isTransactional: true,
+                isolationLevel: System.Data.IsolationLevel.Serializable);
+            var task = await FindSampleOutDoorReopenTaskAsync(doorCode);
+            if (task.Id != taskId)
+                throw new UserFriendlyException("柜门对应的任务已变更，请重新选择柜门");
+
+            await EnsureSampleOutDoorClosedWithMaterialAsync(doorCode);
+            var result = await _wcsApiManager.ReopenSampleOutDoorAsync(doorCode);
+            if (result?.Success != true)
+                throw new UserFriendlyException(result?.Message ?? "WCS 未确认柜门开锁请求");
+
+            JobLog.Information("取样柜门重开已下发 | 任务={TaskId} 柜门={DoorCode}", taskId, doorCode);
+            await unit.CompleteAsync();
+        }
+
+        /// <summary>确认柜门空闲，且最近一次相关业务是正常完成并把样品送至该门的取样任务。</summary>
+        private async Task<StockTask> FindSampleOutDoorReopenTaskAsync(string doorCode)
+        {
+            if (!_wcsApiManager.WCSEnable || _wcsApiManager.WCSSimulation)
+                throw new UserFriendlyException("当前 WMS 模式无法操作实际柜门");
+            if (!WcsDoorLayout.Contains(doorCode))
+                throw new UserFriendlyException("请选择有效的取样柜门");
+
+            var door = await _cellRepository.FindByCodeAsync(doorCode);
+            if (door?.CellCode != doorCode || door.CellType != CellType.Station || door.RunStatus != CellRunStatus.Enable)
+                throw new UserFriendlyException("柜门未配置、已停用或正在被其他任务使用");
+
+            var tasks = await _stockTaskRepository.GetQueryableAsync();
+            if (await AsyncExecuter.AnyAsync(tasks.Where(task =>
+                (task.StartCellId == door.Id || task.EndCellId == door.Id) &&
+                task.TaskStatus != TaskStatus.Complete && task.TaskStatus != TaskStatus.Cancel &&
+                task.TaskStatus != TaskStatus.ExceptionComplete && task.TaskStatus != TaskStatus.LogicFinish)))
+                throw new UserFriendlyException("柜门正在被其他任务使用");
+
+            using var history = LazyServiceProvider.LazyGetRequiredService<IDataFilter>().Disable<ISoftDelete>();
+            var latest = await AsyncExecuter.FirstOrDefaultAsync(tasks.Where(task =>
+                    (task.StartCellId == door.Id || task.EndCellId == door.Id) && task.TaskStatus != TaskStatus.Cancel)
+                .OrderByDescending(task => task.Id));
+            if (latest?.TaskStatus != TaskStatus.Complete || latest.EndCellId != door.Id ||
+                latest.EndCellCode != doorCode ||
+                latest.TaskTypeCode is not (TaskType.NPSortStockOut or TaskType.HPSortStockOut))
+                throw new UserFriendlyException("此柜门没有可重新开门的已完成取样任务");
+
+            return latest;
+        }
+
+        /// <summary>只在 WCS 同时确认关门到位和窗口有料时允许重开。</summary>
+        private async Task EnsureSampleOutDoorClosedWithMaterialAsync(string doorCode)
+        {
+            var signals = await _wcsApiManager.ReadDepositDoorAsync(doorCode);
+            if (signals?.Success != true || !signals.DoorState.HasValue || !signals.HasArchive.HasValue)
+                throw new UserFriendlyException("无法确认取样柜门的门状态或物料信号");
+            if (!signals.DoorState.Value || !signals.HasArchive.Value)
+                throw new UserFriendlyException("只有柜门已关闭且窗口仍有样品时才可重开");
+        }
+
         //一体机任务自动分配
         public async Task TaskAssign(int stockId)
         {
