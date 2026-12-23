@@ -67,11 +67,11 @@
                   <template v-for="binding in bindings">
                     <div v-if="binding.faceId" :key="binding.id + '-face'" class="registration-binding-row">
                       <span>人脸 {{ binding.faceId }} · {{ binding.isEnabled ? '已启用' : '未启用' }}</span>
-                      <button type="button" :disabled="busy" @click="deleteFeature(binding, 'face')">删除人脸</button>
+                      <button type="button" :disabled="busy" @click="showDeleteFeature(binding, 'face')">删除人脸</button>
                     </div>
                     <div v-if="binding.fingerId" :key="binding.id + '-vein'" class="registration-binding-row">
                       <span>指静脉 {{ binding.fingerId }} · {{ binding.isEnabled ? '已启用' : '未启用' }}</span>
-                      <button type="button" :disabled="busy" @click="deleteFeature(binding, 'vein')">删除指静脉</button>
+                      <button type="button" :disabled="busy" @click="showDeleteFeature(binding, 'vein')">删除指静脉</button>
                     </div>
                   </template>
                   <button type="button" :disabled="busy" @click="refreshBindings">刷新绑定</button>
@@ -104,6 +104,17 @@
         <p class="sample-login-tip">录入成功后自动绑定所选账号。操作期间请等待结果，退出注册后将清除管理员会话。</p>
       </section>
     </main>
+    <Modal :value="!!featureDeleteTarget" title="确认删除特征" :mask-closable="false" :closable="false"
+      :transfer="false" @on-cancel="cancelDeleteFeature">
+      <p v-if="featureDeleteTarget">
+        确认删除账号 <strong>{{ featureDeleteTarget.userName }}</strong> 的{{ featureDeleteTarget.name }}
+        {{ featureDeleteTarget.number }}？删除后需要重新录入才能使用该特征登录。
+      </p>
+      <template slot="footer">
+        <button type="button" :disabled="busy" @click="cancelDeleteFeature">取消</button>
+        <button type="button" class="registration-delete-user" :disabled="busy" @click="confirmDeleteFeature">确认删除</button>
+      </template>
+    </Modal>
     <Modal :value="!!deleteTarget" title="确认删除用户" :mask-closable="false" :closable="false"
       :transfer="false" @on-cancel="cancelDeleteUser">
       <form v-if="deleteTarget" class="registration-delete-confirm" @submit.prevent="confirmDeleteUser">
@@ -160,6 +171,10 @@ export default class TerminalRegister extends AbpBase {
   deleteTarget: RegistrationUser | null = null;
   deletePassword = '';
   deleteError = '';
+  /** 页面内删除确认锁定人员和特征编号，避免浏览器原生弹窗打断全屏。 */
+  featureDeleteTarget: {
+    userId: string; userName: string; bindingId: string; method: 'face' | 'vein'; name: string; number: number;
+  } | null = null;
   /** 当前人员的绑定与未启用预留记录。 */
   bindings: RegistrationBinding[] = [];
   /** 新人员可分配的现有角色。 */
@@ -365,20 +380,31 @@ export default class TerminalRegister extends AbpBase {
     if (!this.disposed) this.successMessage = `账号 ${target.userName} 已删除。`;
   }
 
-  /** 二次确认后删除指定特征，设备失败时保留原列表。 */
-  async deleteFeature(binding: RegistrationBinding, method: 'face' | 'vein') {
-    if (!this.authorized || this.busy || !this.selectedUser) return;
+  /** 在当前全屏页面内显示待删除的人脸或指静脉。 */
+  showDeleteFeature(binding: RegistrationBinding, method: 'face' | 'vein') {
+    const user = this.selectedUser;
+    if (!this.authorized || this.busy || !user) return;
     const name = method === 'face' ? '人脸' : '指静脉';
     const number = method === 'face' ? binding.faceId : binding.fingerId;
-    if (!number || !window.confirm(`删除 ${this.selectedUser.userName} 的${name} ${number}？删除后需要重新录入才能使用该特征登录。`)) return;
+    if (number) this.featureDeleteTarget = { userId: user.id, userName: user.userName, bindingId: binding.id, method, name, number };
+  }
 
+  /** 关闭确认弹窗。 */
+  cancelDeleteFeature() { this.featureDeleteTarget = null; }
+
+  /** 二次确认后删除指定特征，设备失败时保留原列表。 */
+  async confirmDeleteFeature() {
+    const target = this.featureDeleteTarget;
+    if (!target || !this.authorized || this.busy || target.userId !== this.selectedUserId) return;
+    const { userId, bindingId, method, name, number } = target;
+    this.featureDeleteTarget = null;
     this.busy = true;
     this.errorMessage = '';
     this.successMessage = '';
     try {
-      await deleteRegistrationFeature(this.selectedUserId, binding.id, method, this.request.token);
+      await deleteRegistrationFeature(userId, bindingId, method, this.request.token);
       if (this.disposed) return;
-      this.bindings = this.bindings.map(item => item.id !== binding.id ? item : {
+      this.bindings = this.bindings.map(item => item.id !== bindingId ? item : {
         ...item, faceId: method === 'face' ? null : item.faceId, fingerId: method === 'vein' ? null : item.fingerId
       }).filter(item => item.faceId || item.fingerId);
       this.successMessage = `${name} ${number} 已删除。`;
