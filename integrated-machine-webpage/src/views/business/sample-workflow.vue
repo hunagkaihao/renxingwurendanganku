@@ -96,7 +96,7 @@
         </form>
         <TerminalKeyboard v-if="keyboardField && keyboardField !== 'inventoryFilter'"
           :disabled="submitting || wmsOnly" @click.native.stop @type-key="typeKey" />
-        <p class="workflow-hint">{{ direction === 'in' ? '留样类型可手选。留空时，提交后由智慧实验室校验条码并识别类型。放入样品并关好柜门后自动下发入库。' : '物料条码与库位至少填写一个；同时填写时必须对应同一实物。' }}</p>
+        <p class="workflow-hint">{{ direction === 'in' ? '已有预约时，扫码直接请求打开原柜门。现场留样可手选类型，也可由智慧实验室校验。放入样品并关好柜门后自动下发入库。' : '物料条码与库位至少填写一个；同时填写时必须对应同一实物。' }}</p>
         <p v-if="taskPriority === 'urgent'" class="workflow-hint">紧急任务将在当前执行任务结束后优先执行。</p>
         <p v-if="actionError" class="workflow-error" role="alert" data-testid="action-error">{{ actionError }}</p>
         <p v-if="notice" class="workflow-notice" role="status">{{ notice }}</p>
