@@ -28,7 +28,7 @@
   </div>
 </template>
 <script lang="ts">
-import { Component, Vue, Prop } from 'vue-property-decorator';
+import { Component, Vue, Prop, Watch } from 'vue-property-decorator';
 import { CameraPermissionState, readCameraPermissionState, inspectExternalCameras, authorizeCameraDevices, selectExternalCamera, externalCameraConstraints, terminalCameraError } from '../../lib/terminal-camera';
 
 /** 注册页的外接摄像头预览，仅在内存中采集当前照片，销毁时释放所有设备轨道。 */
@@ -38,7 +38,7 @@ export default class TerminalCameraPreview extends Vue {
   @Prop({ type: Boolean, default: false }) disabled: boolean;
   /** 浏览器可见的外接候选设备。 */
   devices: MediaDeviceInfo[] = [];
-  /** 用户选择的精确设备 ID，不允许回退到默认摄像头。 */
+  /** 默认选中或手动切换的精确设备 ID。 */
   deviceId: string = '';
   /** 当前预览已输出可采集的帧。 */
   ready: boolean = false;
@@ -57,10 +57,16 @@ export default class TerminalCameraPreview extends Vue {
   /** 异步操作代次，拦截组件销毁后的设备响应。 */
   private generation: number = 0;
 
-  /** 进入人脸录入时只列出设备，等待管理员选择或开启。 */
+  /** 进入人脸录入时列出设备并默认选中，等待管理员开启预览。 */
   mounted() { this.refresh(); }
 
-  /** 更新设备列表并保留有效选择；多个 RGB 候选时要求明确选择。 */
+  /** 若挂载时账号绑定仍在加载，等录入控件启用后补做首次设备读取。 */
+  @Watch('disabled')
+  onDisabledChanged(disabled: boolean) {
+    if (!disabled && this.generation === 0) return this.refresh();
+  }
+
+  /** 刷新后保留有效选择，其余情况按人脸登录的设备顺序选中候选。 */
   async refresh() {
     if (this.disabled || this.opening) return;
     const generation = ++this.generation;
@@ -114,7 +120,7 @@ export default class TerminalCameraPreview extends Vue {
     this.needsAuthorization = discovery.needsAuthorization;
     this.deviceNotice = discovery.message;
     if (!this.devices.some(device => device.deviceId === this.deviceId))
-      this.deviceId = allowAutoSelect ? selectExternalCamera(this.devices, '') : '';
+      this.deviceId = allowAutoSelect ? selectExternalCamera(this.devices, '', true) : '';
   }
 
   /** 切换设备时先释放旧摄像头，再打开管理员选择的设备。 */
