@@ -5,6 +5,7 @@ using Lion.AbpPro.Users.Dtos;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Volo.Abp.Application.Dtos;
+using Volo.Abp.Auditing;
 using Volo.Abp.Identity;
 
 namespace Lion.AbpPro.Controllers.Systems
@@ -38,6 +39,12 @@ namespace Lion.AbpPro.Controllers.Systems
         [HttpPost("users")]
         public Task<IdentityUserDto> CreateUserAsync([FromBody] CreateTerminalUserInput input)
             => _registration.CreateUserAsync(input);
+
+        /// <summary>确认当前管理员密码后删除指定人员账号。</summary>
+        [HttpPost("users/{userId:guid}/delete")]
+        [DisableAuditing]
+        public Task DeleteUserAsync(Guid userId, [FromBody] DeleteTerminalUserInput input)
+            => _registration.DeleteUserAsync(userId, input);
 
         /// <summary>录入人脸或连续采集六次指静脉，成功后启用与所选账号的绑定。</summary>
         [HttpPost("users/{userId:guid}/enroll")]

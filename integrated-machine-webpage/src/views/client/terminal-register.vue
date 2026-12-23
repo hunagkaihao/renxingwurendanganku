@@ -57,7 +57,10 @@
                 <button type="button" :disabled="busy || usersLoading || pageIndex * 20 >= totalCount" @click="search(pageIndex + 1)">下一页</button>
               </div>
               <template v-if="selectedUser">
-                <p class="registration-selected">正在为 <strong>{{ selectedUser.name || selectedUser.userName }}</strong>（{{ selectedUser.userName }}）录入</p>
+                <div class="registration-selected-actions">
+                  <p class="registration-selected">正在为 <strong>{{ selectedUser.name || selectedUser.userName }}</strong>（{{ selectedUser.userName }}）录入</p>
+                  <button type="button" class="registration-delete-user" :disabled="busy" @click="showDeleteUser">删除用户</button>
+                </div>
                 <div class="registration-bindings">
                   <strong>当前特征绑定</strong>
                   <p v-if="!bindings.length">尚未绑定特征</p>
@@ -101,6 +104,21 @@
         <p class="sample-login-tip">录入成功后自动绑定所选账号。操作期间请等待结果，退出注册后将清除管理员会话。</p>
       </section>
     </main>
+    <Modal :value="!!deleteTarget" title="确认删除用户" :mask-closable="false" :closable="false"
+      :transfer="false" @on-cancel="cancelDeleteUser">
+      <form v-if="deleteTarget" class="registration-delete-confirm" @submit.prevent="confirmDeleteUser">
+        <p>确认删除账号 <strong>{{ deleteTarget.userName }}</strong>？删除后该账号将无法重新登录。</p>
+        <label for="delete-user-password">当前管理员登录密码</label>
+        <input id="delete-user-password" v-model="deletePassword" type="password" autocomplete="current-password"
+          required :disabled="busy" />
+        <p v-if="deleteError" class="sample-login-error" role="alert">{{ deleteError }}</p>
+      </form>
+      <template slot="footer">
+        <button type="button" :disabled="busy" @click="cancelDeleteUser">取消</button>
+        <button type="button" class="registration-delete-user" :disabled="busy || !deletePassword"
+          @click="confirmDeleteUser">{{ busy ? '正在删除…' : '确认删除' }}</button>
+      </template>
+    </Modal>
   </div>
 </template>
 <script lang="ts">
@@ -112,7 +130,7 @@ import Util from '../../lib/util';
 import AppConsts from '../../lib/appconst';
 import TerminalCameraPreview from './terminal-camera-preview.vue';
 import { RegistrationUser, RegistrationBinding, RegistrationProgress, isTerminalAdmin, checkRegistrationAccess, searchRegistrationUsers, registrationRoles,
-  createRegistrationUser, registrationBindings, deleteRegistrationFeature, enrollRegistrationUser, registrationError, registrationUserError,
+  createRegistrationUser, deleteRegistrationUser, registrationBindings, deleteRegistrationFeature, enrollRegistrationUser, registrationError, registrationUserError,
   createRegistrationOperationId, registrationProgress } from '../../lib/terminal-registration';
 
 /** 管理员专用人员注册页，复用 WMS 账号和绑定，所有设备操作均经 WMS 授权后执行。 */
@@ -138,6 +156,10 @@ export default class TerminalRegister extends AbpBase {
   users: RegistrationUser[] = [];
   /** 当前选定账号的稳定 GUID。 */
   selectedUserId: string = '';
+  /** 二次确认时锁定要删除的原账号和当前管理员输入的密码。 */
+  deleteTarget: RegistrationUser | null = null;
+  deletePassword = '';
+  deleteError = '';
   /** 当前人员的绑定与未启用预留记录。 */
   bindings: RegistrationBinding[] = [];
   /** 新人员可分配的现有角色。 */
@@ -294,6 +316,53 @@ export default class TerminalRegister extends AbpBase {
       if (!this.disposed) this.bindings = bindings;
     } catch (error) { this.reportError(error); }
     finally { this.busy = false; }
+  }
+
+  /** 显示待删除账号，等待管理员输入当前登录密码。 */
+  showDeleteUser() {
+    if (!this.authorized || this.busy || !this.selectedUser) return;
+    this.deleteTarget = this.selectedUser;
+    this.deletePassword = '';
+    this.deleteError = '';
+  }
+
+  /** 关闭确认并清除临时密码。 */
+  cancelDeleteUser() {
+    if (this.busy) return;
+    this.deleteTarget = null;
+    this.deletePassword = '';
+    this.deleteError = '';
+  }
+
+  /** 仅在确认后提交，并在删除成功后重新查询人员列表。 */
+  async confirmDeleteUser() {
+    const target = this.deleteTarget;
+    if (!this.authorized || this.busy || !target || !this.deletePassword) return;
+    const password = this.deletePassword;
+    this.deletePassword = '';
+    this.deleteError = '';
+    this.busy = true;
+    try {
+      await deleteRegistrationUser(target.id, password, this.request.token);
+      if (this.disposed) return;
+      this.deleteTarget = null;
+      this.selectedUserId = '';
+      this.personQuery = '';
+      this.filter = '';
+      this.bindings = [];
+      this.users = this.users.filter(user => user.id !== target.id);
+    } catch (error) {
+      if (this.disposed || axios.isCancel(error)) return;
+      if (error.response && (error.response.status === 401 || error.response.status === 403)) {
+        this.deleteTarget = null;
+        this.reportError(error);
+      } else this.deleteError = registrationError(error);
+      return;
+    } finally {
+      this.busy = false;
+    }
+    await this.search(1);
+    if (!this.disposed) this.successMessage = `账号 ${target.userName} 已删除。`;
   }
 
   /** 二次确认后删除指定特征，设备失败时保留原列表。 */
@@ -490,6 +559,7 @@ export default class TerminalRegister extends AbpBase {
     this.request.cancel('registration page closed');
     this.newUser.password = '';
     this.confirmPassword = '';
+    this.deletePassword = '';
     Util.abp.auth.clearToken();
     Util.abp.utils.deleteCookie(AppConsts.authorization.encrptedAuthTokenName, Util.abp.appPath);
     this.$store.state.session.user = null;

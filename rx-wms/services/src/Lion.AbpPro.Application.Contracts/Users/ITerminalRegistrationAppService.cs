@@ -22,6 +22,9 @@ namespace Lion.AbpPro.Users
         /// <summary>创建一体机人员账号，邮箱选填，账号、密码及角色规则由 Identity 验证。</summary>
         Task<IdentityUserDto> CreateUserAsync(CreateTerminalUserInput input);
 
+        /// <summary>验证当前管理员的密码后删除同一租户的指定账号。</summary>
+        Task DeleteUserAsync(Guid userId, DeleteTerminalUserInput input);
+
         /// <summary>为指定人员录入特征，设备确认成功后启用登录绑定；失败保留停用的编号。</summary>
         Task<UserBiometricBindingDto> EnrollAsync(Guid userId, EnrollUserBiometricInput input);
 

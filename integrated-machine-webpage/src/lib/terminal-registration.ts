@@ -95,6 +95,12 @@ export async function createRegistrationUser(input: any, cancelToken: CancelToke
     return result.data;
 }
 
+/** 提交当前管理员密码确认删除指定账号，密码仅放在请求体内。 */
+export async function deleteRegistrationUser(userId: string, password: string, cancelToken: CancelToken): Promise<void> {
+    await Ajax.post('/api/terminal-registration/users/' + encodeURIComponent(userId) + '/delete',
+        { password }, requestConfig(cancelToken));
+}
+
 /** 读取账号当前的绑定及停用预留记录，供管理员核对录入结果。 */
 export async function registrationBindings(userId: string, cancelToken: CancelToken): Promise<RegistrationBinding[]> {
     const result = await Ajax.get('/api/Users/' + encodeURIComponent(userId) + '/biometric-bindings',

@@ -7,12 +7,14 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Lion.AbpPro.ConfigurationOptions;
+using Lion.AbpPro.Extension.Customs.Dtos;
 using Lion.AbpPro.Users.Dtos;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 using Volo.Abp;
 using Volo.Abp.Application.Dtos;
+using Volo.Abp.Auditing;
 using Volo.Abp.Authorization;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.Identity;
@@ -201,6 +203,60 @@ namespace Lion.AbpPro.Users
             finally
             {
                 if (veinLocked) BiometricLoginService.VeinGate.Release();
+                EnrollmentGate.Release();
+            }
+        }
+
+        /// <inheritdoc />
+        [Authorize(IdentityPermissions.Users.Delete)]
+        [DisableAuditing]
+        [UnitOfWork(IsDisabled = true)]
+        public virtual async Task DeleteUserAsync(Guid userId, DeleteTerminalUserInput input)
+        {
+            EnsureAdmin();
+            if (userId == Guid.Empty || userId == CurrentUser.Id)
+                throw new UserFriendlyException("请选择其他 WMS 人员，当前登录账号不能删除自己。");
+            if (string.IsNullOrEmpty(input?.Password))
+                throw new UserFriendlyException("请输入当前管理员的登录密码。");
+
+            // 单独提交密码校验，使错误密码的锁定计数不会被后续业务异常回滚。
+            SignInResult passwordResult;
+            using (var verification = _workManager.Begin(requiresNew: true, isTransactional: true))
+            {
+                var signInManager = LazyServiceProvider.LazyGetRequiredService<SignInManager<IdentityUser>>();
+                var administrator = await _userRepository.FindAsync(CurrentUser.Id.Value);
+                if (administrator == null || !administrator.IsActive || administrator.TenantId != CurrentTenant.Id ||
+                    !await signInManager.UserManager.IsInRoleAsync(administrator, "admin"))
+                    throw new AbpAuthorizationException("当前管理员会话已失效。");
+
+                passwordResult = await signInManager.CheckPasswordSignInAsync(administrator, input.Password, lockoutOnFailure: true);
+                await verification.CompleteAsync();
+            }
+            if (!passwordResult.Succeeded)
+                throw new UserFriendlyException(passwordResult.IsLockedOut ? "当前管理员账号已锁定。" : "管理员密码不正确或当前账号不允许登录。");
+
+            if (!await EnrollmentGate.WaitAsync(0))
+                throw new UserFriendlyException("已有人员录入或删除操作进行中，请稍后重试。");
+            try
+            {
+                using var work = _workManager.Begin(requiresNew: true, isTransactional: true);
+                var user = await _userRepository.FindAsync(userId);
+                if (user == null || user.IsDeleted || user.TenantId != CurrentTenant.Id)
+                    throw new UserFriendlyException("请选择当前租户中的 WMS 人员。");
+
+                // 账号删除时停用其登录绑定，保留设备模板编号和历史关联。
+                var bindings = await _bindings.GetListAsync(binding =>
+                    binding.UserId == userId && binding.TenantId == CurrentTenant.Id && binding.IsEnabled);
+                foreach (var binding in bindings)
+                {
+                    binding.UpdateIdentifiers(binding.FaceId, binding.FingerId, isEnabled: false);
+                    await _bindings.UpdateAsync(binding);
+                }
+                await _users.DeleteAsync(new IdInput { Id = userId });
+                await work.CompleteAsync();
+            }
+            finally
+            {
                 EnrollmentGate.Release();
             }
         }
