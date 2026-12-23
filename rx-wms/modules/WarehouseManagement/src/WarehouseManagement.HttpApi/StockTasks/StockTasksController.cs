@@ -212,7 +212,7 @@ namespace WarehouseManagement.StockTasks
 
         /// <summary>提交管理员人工放入或取走后的密集架库存补录。</summary>
         /// <param name="input">实物条码、库位及补录方向。</param>
-        [Authorize(Roles = "admin")]
+        [Authorize]
         [HttpPost("manualInventoryAdjustment")]
         public Task AdjustManualInventoryAsync([FromBody] ManualInventoryAdjustmentInput input)
         {

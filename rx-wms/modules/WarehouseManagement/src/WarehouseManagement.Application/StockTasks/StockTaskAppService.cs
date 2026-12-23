@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Serilog;
 using Volo.Abp;
 using Volo.Abp.Application.Dtos;
+using Volo.Abp.Authorization;
 using Volo.Abp.Data;
 using Volo.Abp.Domain.Entities;
 using Volo.Abp.MultiTenancy;
@@ -1110,10 +1111,14 @@ namespace WarehouseManagement.StockTasks
 
         /// <summary>在同一事务内补录密集架库位及实物记录，不生成设备任务。</summary>
         /// <param name="input">已经完成的人工放入或取走操作。</param>
-        [Authorize(Roles = "admin")]
+        [Authorize]
         [UnitOfWork(true)]
         public virtual async Task AdjustManualInventoryAsync(ManualInventoryAdjustmentInput input)
         {
+            // 复用当前一体机登录会话中的 ABP 角色声明，避免 ASP.NET 角色声明映射不同导致误拒绝。
+            if (!CurrentUser.IsAuthenticated || !CurrentUser.IsInRole("admin"))
+                throw new AbpAuthorizationException("当前登录账号没有物料补录权限。");
+
             var barcode = input?.MaterialBarcode?.Trim();
             var cellCode = input?.CellCode?.Trim();
             if (string.IsNullOrEmpty(barcode) || string.IsNullOrEmpty(cellCode) || input?.IsStockIn == null)
