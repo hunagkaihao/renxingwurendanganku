@@ -17,7 +17,7 @@ public class ChkBgJob : IHostedService, IDisposable
 {
     private readonly ILogger<ChkBgJob> _logger;
     private readonly PlcHelper _plcHelper;
-    private readonly ICellRepository _cellRepository;
+    private readonly StockCellResolver _stockCells;
     private readonly CheckMsgQHelper _checkMsgQHelper;
     private readonly OrderManager _orderManager;
     private readonly NotifierManager _notifierManager;
@@ -25,14 +25,14 @@ public class ChkBgJob : IHostedService, IDisposable
 
     public ChkBgJob(
         PlcHelper plcHelper,
-        ICellRepository cellRepository,
+        StockCellResolver stockCells,
         CheckMsgQHelper checkMsgQHelper,
         OrderManager orderManager,
         NotifierManager notifierManager,
         ILogger<ChkBgJob> logger)
     {
         _plcHelper = plcHelper;
-        _cellRepository = cellRepository;
+        _stockCells = stockCells;
         _checkMsgQHelper = checkMsgQHelper;
         _orderManager = orderManager;
         _notifierManager = notifierManager;
@@ -91,12 +91,31 @@ public class ChkBgJob : IHostedService, IDisposable
 
             if (cellDelta == 1)
             {
-                var cell = _cellRepository.FindByPlcCellXYZAsync(
-                    message.PlcRow, message.PlcLayer, snapshot.Section, snapshot.Column).GetAwaiter().GetResult();
-                if (cell == null)
+                string physicalCode = FormattableString.Invariant(
+                    $"{snapshot.Column}-{snapshot.Face}-{snapshot.Layer}-{snapshot.Section}-{snapshot.Position}");
+                if (snapshot.Column != message.Rack.Column || snapshot.Face != message.Rack.Face ||
+                    snapshot.Layer != message.Rack.Layer)
                 {
-                    message.Error = $"??? PLC ???? {message.PlcRow}?{message.PlcLayer}?{snapshot.Section}?{snapshot.Column}?";
-                    _logger.Error($"????{message.OrderCode}?{message.Error}");
+                    message.Error = $"PLC 反馈库位 {physicalCode} 与盘点命令的列、面、层不一致";
+                    _logger.Error($"盘点订单 {message.OrderCode}：{message.Error}");
+                    return;
+                }
+
+                Wcs.Cells.Models.DispatchCell cell;
+                try
+                {
+                    cell = _stockCells.FindAsync(physicalCode).GetAwaiter().GetResult();
+                }
+                catch (Exception error)
+                {
+                    message.Error = $"解析 PLC 反馈库位 {physicalCode} 失败：{error.Message}";
+                    _logger.Error($"盘点订单 {message.OrderCode}：{message.Error}");
+                    return;
+                }
+                if (cell == null || _stockCells.GetPhysicalCode(cell) != physicalCode)
+                {
+                    message.Error = $"PLC 反馈库位 {physicalCode} 与 WCS 库位资料不一致";
+                    _logger.Error($"盘点订单 {message.OrderCode}：{message.Error}");
                     return;
                 }
 

@@ -28,6 +28,8 @@ namespace Wcs.Jobs.JobCmds
         private byte[] mCmdValue;
         private ushort PlcRow = 255; //Plc定义的盘点排
         private ushort PlcLayer = 255; //Plc定义的盘点层     
+        /// <summary>本次命令的物理列、面、层，与新版 DB501 反馈核对。</summary>
+        private (ushort Column, ushort Face, ushort Layer) _rack;
 
         private bool StartCheckThread = false;
         // 保留首次下发前的计数，避免通信重试把已产生的反馈当成旧结果。
@@ -72,14 +74,16 @@ namespace Wcs.Jobs.JobCmds
                 out string failedReason);
             if (!ret)
                 return new OpResultInDispatchSvc() { IsOK = false, Message = failedReason };
-            if (sSect > byte.MaxValue || eSect > byte.MaxValue || sColInSect > byte.MaxValue || eColInSect > byte.MaxValue)
-                return new OpResultInDispatchSvc() { IsOK = false, Message = "盘点节号和列号超出 PLC 反馈的 Byte 范围（0–255）" };
+            if (column > byte.MaxValue || face > byte.MaxValue || sLayer > byte.MaxValue ||
+                sSect > byte.MaxValue || eSect > byte.MaxValue || sColInSect > byte.MaxValue || eColInSect > byte.MaxValue)
+                return new OpResultInDispatchSvc() { IsOK = false, Message = "盘点库位坐标超出 PLC 反馈的 Byte 范围（0–255）" };
 
             mCmdValue = Db500GantryCommand.Inventory(cmdNo, Owner.MyJob.Id, column, face, sLayer,
                 sSect, sColInSect, sSpecsVal, eRow, eSect, eColInSect, eSpecsVal);
 
             PlcRow = sRow; //盘点第起始库位和终止库位在同一排，同一层上
             PlcLayer = sLayer;
+            _rack = (column, face, sLayer);
 
             return new OpResultInDispatchSvc() { IsOK = true, Message = null };
         }
@@ -115,7 +119,7 @@ namespace Wcs.Jobs.JobCmds
                     if (!PlcInventorySnapshot.TryParse(_plcHelper.ReadPlcTag("Plc1", PlcInventorySnapshot.TagName), out var baseline))
                         return new OpResultInDispatchSvc() { IsOK = false, Message = "读取 PLC 盘点计数基线失败" };
 
-                    _checkMessage = new CheckMessage(PlcRow, PlcLayer, job.OrderCode, baseline);
+                    _checkMessage = new CheckMessage(_rack, job.OrderCode, baseline);
                     _notifierManager.IsNotifierValChanged(WcsConsts.StopCheckOrderNotifierName);
                 }
 

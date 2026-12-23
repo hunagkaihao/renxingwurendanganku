@@ -24,8 +24,8 @@ public sealed class LocalPlcSimulation : IDisposable
     private readonly Dictionary<string, string> _doorStatusTags = new();
     /// <summary>DB501 的手动开门请求位及其对应的关门到位传感器。</summary>
     private readonly Dictionary<string, string> _manualDoorStatusTags = new();
-    // 按 DB501 字节 8–16 发布同一帧，真实 PLC 和模拟使用相同的盘点消费逻辑。
-    private readonly byte[] _inventoryFrame = new byte[9];
+    /// <summary>按新版 DB501 字节 8–18 发布同一帧，真实 PLC 和模拟使用相同的解码。</summary>
+    private readonly byte[] _inventoryFrame = new byte[PlcInventorySnapshot.FrameLength];
 
     private sealed class PendingCommand
     {
@@ -47,7 +47,8 @@ public sealed class LocalPlcSimulation : IDisposable
         Add("Mover_Cmd", EnumPlcTagType.U8Array, Frame(8));
         Add("Mover_Response", EnumPlcTagType.U8Array, Frame(8));
         Add("Mover_Pos", EnumPlcTagType.U8, "2");
-        foreach (string name in new[] { "CellChkFinished", "AllCheckFinished", "SectionNoChked", "ColNoChked" })
+        foreach (string name in new[] { "CellChkFinished", "AllCheckFinished", "RackColumnChked", "FaceNoChked",
+            "LayerNoChked", "SectionNoChked", "ColNoChked" })
             Add(name, EnumPlcTagType.U8, "0");
         Add("BarcodeChked", EnumPlcTagType.I32, "0");
         Add("WcsReceived", EnumPlcTagType.U32, "0");
@@ -204,12 +205,19 @@ public sealed class LocalPlcSimulation : IDisposable
                     if (command.Cells != null && command.Cells.Count > 0)
                     {
                         var cell = command.Cells.Dequeue();
+                        // DB500 起点列、面、层为大端 UInt，盘点反馈使用其低字节。
+                        _inventoryFrame[1] = command.Frame[5];
+                        _inventoryFrame[2] = command.Frame[7];
+                        _inventoryFrame[3] = command.Frame[9];
+                        _inventoryFrame[4] = (byte)cell.Section;
+                        _inventoryFrame[5] = (byte)cell.Column;
+                        Set("RackColumnChked", _inventoryFrame[1].ToString());
+                        Set("FaceNoChked", _inventoryFrame[2].ToString());
+                        Set("LayerNoChked", _inventoryFrame[3].ToString());
                         Set("SectionNoChked", cell.Section.ToString());
                         Set("ColNoChked", cell.Column.ToString());
                         Set("BarcodeChked", "0"); // 明确的模拟空位，不冒用 WMS 账面库存。
                         _inventoryFrame[0] = unchecked((byte)(_inventoryFrame[0] + 1));
-                        _inventoryFrame[1] = (byte)cell.Section;
-                        _inventoryFrame[2] = (byte)cell.Column;
                         Set("CellChkFinished", _inventoryFrame[0].ToString());
                         Set(PlcInventorySnapshot.TagName, Encoding.Latin1.GetString(_inventoryFrame));
                         command.AwaitingCell = true;
@@ -230,8 +238,8 @@ public sealed class LocalPlcSimulation : IDisposable
                         if (command.Frame[1] == 1 || command.Frame[1] == 5) Set("Lm_SafePos", "1");
                         if (command.Cells != null)
                         {
-                            _inventoryFrame[8] = unchecked((byte)(_inventoryFrame[8] + 1));
-                            Set("AllCheckFinished", _inventoryFrame[8].ToString());
+                            _inventoryFrame[10] = unchecked((byte)(_inventoryFrame[10] + 1));
+                            Set("AllCheckFinished", _inventoryFrame[10].ToString());
                             Set(PlcInventorySnapshot.TagName, Encoding.Latin1.GetString(_inventoryFrame));
                         }
                     }

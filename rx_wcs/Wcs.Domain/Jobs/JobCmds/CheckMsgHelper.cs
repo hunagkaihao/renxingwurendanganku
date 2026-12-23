@@ -6,8 +6,8 @@ namespace Wcs.Jobs.JobCmds;
 
 public class CheckMessage
 {
-    public ushort PlcRow { get; set; }
-    public ushort PlcLayer { get; set; }
+    /// <summary>本次下发命令的物理列、面、层，用于核对 PLC 实际反馈。</summary>
+    public (ushort Column, ushort Face, ushort Layer) Rack { get; }
     public string OrderCode { get; set; }
 
     /// <summary>盘点命令发出前读取的 PLC 计数基线。</summary>
@@ -16,10 +16,9 @@ public class CheckMessage
     /// <summary>盘点数据缺失时交给调度工步显示的原因。</summary>
     public volatile string Error;
 
-    public CheckMessage(ushort plcRow, ushort plcLayer, string orderCode, PlcInventorySnapshot baseline)
+    public CheckMessage((ushort Column, ushort Face, ushort Layer) rack, string orderCode, PlcInventorySnapshot baseline)
     {
-        PlcRow = plcRow;
-        PlcLayer = plcLayer;
+        Rack = rack;
         OrderCode = orderCode;
         Baseline = baseline;
     }
