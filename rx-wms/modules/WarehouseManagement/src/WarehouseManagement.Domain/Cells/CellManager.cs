@@ -615,7 +615,8 @@ namespace WarehouseManagement.Cells
         /// <param name="warehouseId">仓库id</param>
         /// <param name="cellModel">规格</param>
         /// <returns></returns>
-        public async Task<Cell> GetEmptyStation(int warehouseId,string cellModel)
+        /// <param name="forStockOut">是否按出库要求确认现场关门到位且窗口无料。</param>
+        public async Task<Cell> GetEmptyStation(int warehouseId, string cellModel, bool forStockOut = false)
         {
             //获取可用的空库位  符合料箱类型
             var cellList = await _cellRepository.GetListAsync(f => f.WarehouseId == warehouseId & 
@@ -624,9 +625,25 @@ namespace WarehouseManagement.Cells
                                                                    f.CellModel == cellModel & 
                                                                    f.CellType == CellType.Station);
             // 保留现有分配优先级，只在 WCS 已定义的实体门中选择。
-            return cellList.Where(s => WcsDoorLayout.Contains(s.CellCode))
-                .OrderBy(s => s.Cell_y).ThenBy(s => s.Cell_x).ThenBy(s => s.CellCode, StringComparer.Ordinal)
-                .FirstOrDefault();
+            var ordered = cellList.Where(s => WcsDoorLayout.Contains(s.CellCode))
+                .OrderBy(s => s.Cell_y).ThenBy(s => s.Cell_x).ThenBy(s => s.CellCode, StringComparer.Ordinal);
+            foreach (var station in ordered)
+            {
+                if (!forStockOut || await IsStockOutStationReadyAsync(station))
+                    return station;
+            }
+            return null;
+        }
+
+        /// <summary>按当前库存状态和 WCS 现场信号判断实体柜门能否接收出库样品。</summary>
+        public async Task<bool> IsStockOutStationReadyAsync(Cell station)
+        {
+            if (station.CellType != CellType.Station || station.RunStatus != CellRunStatus.Enable ||
+                station.CellStatus != CellStatus.Nohave || !string.IsNullOrWhiteSpace(station.MaterialCode) ||
+                !WcsDoorLayout.Contains(station.CellCode))
+                return false;
+
+            return await _wcsApiManager.IsStockOutDoorReadyAsync(station.CellCode);
         }
 
         /// <summary>

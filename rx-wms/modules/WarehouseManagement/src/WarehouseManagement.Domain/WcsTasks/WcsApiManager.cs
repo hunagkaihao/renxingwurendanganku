@@ -46,6 +46,25 @@ namespace WarehouseManagement.WcsTasks
             _httpClientFactory.GetAsync<DepositDoorState>("TTWCS",
                 $"{WCSServer}/wcs/dispatch/device/doorState?doorCode={Uri.EscapeDataString(doorCode)}&nextReservationId={nextReservationId}");
 
+        /// <summary>读取取样柜门现场信号；信号缺失或通信失败时不将柜门视为可分配。</summary>
+        public async Task<bool> IsStockOutDoorReadyAsync(string doorCode)
+        {
+            if (WCSSimulation)
+                return true;
+            if (!WCSEnable)
+                return false;
+            try
+            {
+                var state = await ReadDepositDoorAsync(doorCode);
+                return state?.Success == true && state.DoorState == true && state.HasArchive == false;
+            }
+            catch (Exception ex)
+            {
+                JobLog.Warning(ex, "取样柜门状态读取失败 | 柜门={DoorCode}", doorCode);
+                return false;
+            }
+        }
+
         /// <summary>请求 WCS 向指定柜门下发 DB500 开锁指令。</summary>
         public Task<DepositDoorState> OpenDepositDoorAsync(string doorCode, int reservationId) =>
             _httpClientFactory.PostAsync<object, DepositDoorState>("TTWCS",

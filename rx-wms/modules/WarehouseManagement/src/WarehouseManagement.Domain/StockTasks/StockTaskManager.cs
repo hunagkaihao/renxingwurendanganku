@@ -488,6 +488,7 @@ namespace WarehouseManagement.StockTasks
                   }
 
                   var cellModel = box.CellModel.Trim();
+                    bool isSampleOut = stockTask.TaskTypeCode is TaskType.NPSortStockOut or TaskType.HPSortStockOut;
                   Cell startCell;
                   Cell endCell = null;
                     
@@ -556,7 +557,9 @@ namespace WarehouseManagement.StockTasks
                         }
                         else
                         {
-                          endCell = await _cellManager.GetEmptyStation(1, cellModel);
+                            endCell = await _cellManager.GetEmptyStation(1, cellModel, forStockOut: isSampleOut);
+                            if (endCell == null && isSampleOut)
+                                throw new UserFriendlyException("没有已关到位且无料的可用取样柜门");
                         }
                         if (endCell == null) throw new UserFriendlyException("没有空闲的柜格或库位.");
                         
@@ -597,6 +600,9 @@ namespace WarehouseManagement.StockTasks
                         else
                         {
                             endCell.EnsureCanStockIn(box.MaterialBoxBarcode);
+                            if (isSampleOut && endCell.CellType == CellType.Station &&
+                                !await _cellManager.IsStockOutStationReadyAsync(endCell))
+                                throw new UserFriendlyException("目标取样柜门状态未确认或未满足关到位且无料的条件");
                         }
                         if (!string.Equals(endCell.CellModel?.Trim(), cellModel, StringComparison.Ordinal))
                         {
@@ -675,6 +681,8 @@ namespace WarehouseManagement.StockTasks
                 (other.StartCellId == station.Id || other.EndCellId == station.Id));
             if (activeTasks.Count > 0)
                 throw new UserFriendlyException("所选取样窗口已被其他任务占用，请选择其他窗口");
+            if (!await _cellManager.IsStockOutStationReadyAsync(station))
+                throw new UserFriendlyException("所选取样窗口状态未确认或未满足关到位且无料的条件");
 
             return station;
         }

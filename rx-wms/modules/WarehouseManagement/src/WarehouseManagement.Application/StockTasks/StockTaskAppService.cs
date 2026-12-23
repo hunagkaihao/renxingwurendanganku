@@ -995,17 +995,22 @@ namespace WarehouseManagement.StockTasks
 
                 var materialBoxes = await _materialBoxRepository.GetListAsync(box => box.CellId > 0);
                 var now = DateTime.Now;
+                var unavailableDoorModels = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var materialBox in materialBoxes.OrderBy(box => box.RetentionStartDate))
                 {
                     var expiry = materialBox.GetRetentionExpiryTime(allowZeroDays: true);
-                    if (!expiry.HasValue || expiry.Value > now)
+                    if (!expiry.HasValue || expiry.Value > now || unavailableDoorModels.Contains(materialBox.CellModel))
                     {
                         continue;
                     }
 
-                    var cabinetDoor = await _cellManager.GetEmptyStation(1, materialBox.CellModel);
+                    var cabinetDoor = await _cellManager.GetEmptyStation(1, materialBox.CellModel, forStockOut: true);
                     if (cabinetDoor == null)
+                    {
+                        // 同一轮只读取一次同规格柜门，下一轮再检查现场状态。
+                        unavailableDoorModels.Add(materialBox.CellModel);
                         continue;
+                    }
 
                     var stockTask = await _stockTaskManagement.CreateWCSOut(
                         TaskType.NPSortStockOut.ToString(), materialBox);
@@ -1221,18 +1226,21 @@ namespace WarehouseManagement.StockTasks
                 throw new UserFriendlyException("物料容器不存在");
             }
 
-            // 先在独立事务中创建并提交普通出库任务，确保随后 WCSSetCell 的独立事务可读取任务。
-            // 批量出库使用 HPBatchStockOut，由执行计划时的专用调度流程下发，不经过此接口。
+            // 任务创建与柜门分配一起提交；现场无可用柜门时回滚，允许关门后重新取样。
             StockTask stockTask;
-            using (var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true))
+            StockOrderCreateDto order;
+            using (var unitOfWork = _unitOfWorkManager.Begin(requiresNew: true, isTransactional: true,
+                isolationLevel: System.Data.IsolationLevel.Serializable))
             {
                 stockTask = await _stockTaskManagement.CreateWCSOut(
                     TaskType.NPSortStockOut.ToString(),
                     materialBoxObj, taskOperator, isUrgent);
+                order = await _stockTaskManagement.PrepareWcsStockOrderAsync(stockTask.Id);
                 await unitOfWork.CompleteAsync();
             }
 
-            await WCSSetCell(stockTask.Id);
+            if (!await _stockTaskManagement.SendWcsStockOrderAsync(order))
+                throw new UserFriendlyException("WCS 未确认取样任务，请刷新任务后核对");
             return base.ObjectMapper.Map<StockTask, StockTaskDto>(stockTask);
         }
 
