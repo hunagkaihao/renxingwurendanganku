@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'; import { ElMessage } from 'element-plus'; import { getLogs } from '../api/wcs'; import type { LogRecord } from '../types/wcs';
+import { formatPlcLogFeedback } from '../lib/plc-log-display';
 const grade=ref('INFO'); const msgSnip=ref('%'); const max=ref(200); const rows=ref<LogRecord[]>([]); const sortKey=ref<keyof LogRecord>('id'); const sortOrder=ref<'ascending'|'descending'>('descending'); const options=['INFO','ERROR','WARN','FATAL','DEBUG','ALL'];
-const sortedRows=computed(()=>[...rows.value].sort((a,b)=>String(a[sortKey.value]??'').localeCompare(String(b[sortKey.value]??''),'zh-CN',{numeric:true})*(sortOrder.value==='ascending'?1:-1))); function sortChange({prop,order}:{prop:keyof LogRecord;order:'ascending'|'descending'|null}){if(order){sortKey.value=prop;sortOrder.value=order;}}
+const displayRows = computed(() => rows.value.map(row => ({ ...row, feedback: formatPlcLogFeedback(row.message ?? '') })));
+const sortedRows=computed(()=>[...displayRows.value].sort((a,b)=>String(a[sortKey.value]??'').localeCompare(String(b[sortKey.value]??''),'zh-CN',{numeric:true})*(sortOrder.value==='ascending'?1:-1))); function sortChange({prop,order}:{prop:keyof LogRecord;order:'ascending'|'descending'|null}){if(order){sortKey.value=prop;sortOrder.value=order;}}
 async function query(){try{rows.value=await getLogs({grade:grade.value==='ALL'?'%':grade.value,msgSnip:msgSnip.value||'%',logCntMax:max.value});}catch{ElMessage.error('日志查询失败');}}
 </script>
 <template>
@@ -28,6 +30,7 @@ async function query(){try{rows.value=await getLogs({grade:grade.value==='ALL'?'
     <div class="content-card log-table">
       <el-table
         :data="sortedRows"
+        row-key="id"
         border
         max-height="max(240px, 64vh)"
         scrollbar-always-on
@@ -38,7 +41,27 @@ async function query(){try{rows.value=await getLogs({grade:grade.value==='ALL'?'
         <el-table-column prop="date" label="时间" width="164" sortable="custom" />
         <el-table-column prop="grade" label="级别" width="80" sortable="custom" />
         <el-table-column prop="source" label="来源" width="162" class-name="log-text" sortable="custom" />
-        <el-table-column prop="message" label="消息" min-width="260" class-name="log-text" sortable="custom" />
+        <el-table-column prop="message" label="消息" min-width="260" class-name="log-text" sortable="custom">
+          <template #default="{ row }">
+            <template v-if="row.feedback">
+              <div>{{ row.feedback.message }}</div>
+              <div class="plc-feedback">
+                <strong>{{ row.feedback.label }}</strong>
+                <dl class="plc-feedback-fields">
+                  <div v-for="field in row.feedback.fields" :key="field.label">
+                    <dt>{{ field.label }}</dt>
+                    <dd>{{ field.value }}</dd>
+                  </div>
+                </dl>
+                <details>
+                  <summary>原始报文</summary>
+                  <code>{{ row.feedback.raw }}</code>
+                </details>
+              </div>
+            </template>
+            <template v-else>{{ row.message }}</template>
+          </template>
+        </el-table-column>
       </el-table>
     </div>
   </section>
@@ -57,6 +80,12 @@ async function query(){try{rows.value=await getLogs({grade:grade.value==='ALL'?'
   overflow-wrap: anywhere;
   word-break: normal;
 }
+.plc-feedback { margin: 6px 0; padding: 6px 10px; background: #f4f7fb; border-radius: 8px; }
+.plc-feedback-fields { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 2px 0; }
+.plc-feedback-fields div { display: flex; flex-wrap: wrap; column-gap: 5px; }
+.plc-feedback-fields dt { color: #526078; }
+.plc-feedback-fields dd { margin: 0; font-weight: 600; }
+.plc-feedback summary { cursor: pointer; color: var(--wcs-primary); }
 
 @media (max-width: 560px) {
   .filter-card { padding: 16px; }
