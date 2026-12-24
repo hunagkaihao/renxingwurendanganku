@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using PlcServer.Core;
+using PlcServer.Devices.IDeviceServices;
 using PlcServer.Hosting;
 using StackExchange.Redis;
 using System;
@@ -30,7 +31,14 @@ internal static class EmbeddedPlcServer
             throw new InvalidOperationException("内嵌 PLCServer 的 Redis 地址及点位 DB 编号必须与 WCS 一致。");
 
         services.AddPlcServer(includeConfiguredJobs: false);
+        var deviceService = services.Last(service => service.ServiceType == typeof(IDeviceService));
+        var nodes = EmbeddedPlcDeviceService.LoadNodes();
+        services.Remove(deviceService);
+        services.AddTransient<IDeviceService>(provider => new EmbeddedPlcDeviceService(
+            (IDeviceService)ActivatorUtilities.CreateInstance(provider, deviceService.ImplementationType), nodes));
         services.AddSingleton<IPlcReadiness, EmbeddedPlcReadiness>();
+        Serilog.Log.Information("内嵌 PLCServer 已加载新版 DB500–DB502 点位定义 | 来源={Source} 点位数={Count}",
+            plcSettings.PlcSettingSource, nodes.Count);
     }
 
     /// <summary>把 PLCServer 的设备就绪状态提供给 WCS 的点位读写入口。</summary>

@@ -23,6 +23,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="..\..\rx_plc_server\PlcServer.Server\plc-nodes-db500-502.json"
+                      LogicalName="Wcs.EmbeddedPlcNodes.json" />
     <None Remove="appsettings*.yaml" />
     <Content Include="appsettings*.yaml" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Update="appsettings*.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
