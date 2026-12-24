@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using Volo.Abp.Auditing;
 
 namespace Lion.AbpPro.Users.Dtos
 {
@@ -17,6 +18,7 @@ namespace Lion.AbpPro.Users.Dtos
         /// <summary>
         /// 密码
         /// </summary>
+        [DisableAuditing]
         public string Password { get; set; }
 
         public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)

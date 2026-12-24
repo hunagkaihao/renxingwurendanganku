@@ -49,6 +49,7 @@ namespace Lion.AbpPro.Controllers.Systems
 
         [SwaggerOperation(summary: "登录", Tags = new[] {"Account"})]
         [HttpPost("/api/app/account/login/Sts")]
+        [DisableAuditing]
         public Task<LoginOutput> StsLoginAsync(string accessToken)
         {
             return _accountAppService.StsLoginAsync(accessToken);
