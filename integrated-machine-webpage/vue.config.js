@@ -1,6 +1,12 @@
 const CopyWebpackPlugin = require('copy-webpack-plugin');
 const proxy = require('http-proxy-middleware');
 module.exports = {
+    pwa: {
+        iconPaths: {
+            favicon32: 'img/icons/terminal-favicon-32x32.png',
+            favicon16: 'img/icons/terminal-favicon-16x16.png'
+        }
+    },
     devServer: {
         open: true,
         port: 8080,
