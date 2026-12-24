@@ -44,15 +44,8 @@ namespace Lion.AbpPro
                 .ConfigureWebHostDefaults(webBuilder =>
                 {
                     webBuilder.ConfigureKestrel((context, options) => { options.Limits.MaxRequestBodySize = 1024 * 50; });
-                    webBuilder.UseStartup<Startup>()                   
-                    ////ʹ�ö�IP
-                    //.UseUrls("http://*:5000"); 
-                    ;
-
+                    webBuilder.UseStartup<Startup>();
                 })
-            //   .UseSerilog((ctx, config) => config
-            //.ReadFrom.Configuration(ctx.Configuration))
-               //��ʱ����ES
                .UseSerilog((context, loggerConfiguration) =>
                {
                    SerilogToEsExtensions.SetSerilogConfiguration(

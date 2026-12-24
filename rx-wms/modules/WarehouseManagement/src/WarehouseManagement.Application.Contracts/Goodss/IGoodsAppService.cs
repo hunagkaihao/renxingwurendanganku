@@ -11,7 +11,6 @@ namespace WarehouseManagement.Goodss
 {
     public interface IGoodsAppService : IApplicationService
     {
-
         /// <summary>
         /// 新增物料
         /// </summary>
@@ -25,21 +24,19 @@ namespace WarehouseManagement.Goodss
         /// <returns></returns>
         Task CreateManyAsync(List<GoodsBaseDto> inputs);
         /// <summary>
-        /// 分页查询书籍
+        /// 分页查询物料
         /// </summary>
         /// <param name="input"></param>
         /// <returns></returns>
         Task<PagedResultDto<GoodsDto>> GetPagingListAsync(PagingGoodsListInput input);
-
         /// <summary>
-        /// 更新书籍
+        /// 更新物料
         /// </summary>
         /// <param name="input"></param>
         /// <returns></returns>
         Task<GoodsDto> UpdateAsync(UpdateGoodsDto input);
-
         /// <summary>
-        /// 删除书籍
+        /// 删除物料
         /// </summary>
         Task DeleteAsync(IdIntInput input);
         /// <summary>
@@ -54,12 +51,10 @@ namespace WarehouseManagement.Goodss
         /// <param name="input"></param>
         /// <returns></returns>
         Task<List<GoodsSelectDto>> GetSelectOptionsByNameAsync(PagingGoodsListInput input);
-
         /// <summary>
         /// 获取所有启用的物品类型作为RFID标签类型选项
         /// </summary>
         /// <returns>物品类型选项列表</returns>
         Task<List<GoodsTypeSelectDto>> GetRfidTypeOptionsAsync();
-
     }
 }

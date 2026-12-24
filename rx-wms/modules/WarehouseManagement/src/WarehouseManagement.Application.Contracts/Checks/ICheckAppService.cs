@@ -8,9 +8,8 @@ namespace WarehouseManagement.Checks
 {
     public interface ICheckAppService : IApplicationService
     {
-
         /// <summary>
-        /// 档案库创建区域盘点计划
+        /// 树脂留样间创建区域盘点计划
         /// </summary>
         /// <param name="input"></param>
         /// <returns></returns>
@@ -21,11 +20,23 @@ namespace WarehouseManagement.Checks
         /// <param name="input">待执行的盘点计划 ID。</param>
         /// <returns>排队结果及盘点计划标识。</returns>
         Task<CheckExecuteResultDto> SetAsExecutingAsync(IdIntInput input);
-
+        /// <summary>
+        /// 获取盘点清单
+        /// </summary>
+        /// <param name="input"></param>
+        /// <returns></returns>
         Task<PagedResultDto<CheckDto>> GetPagingListAsync(PagingCheckListInput input);
-
+        /// <summary>
+        /// 获取盘点清单细节
+        /// </summary>
+        /// <param name="input"></param>
+        /// <returns></returns>
         Task<PagedResultDto<CheckDetailDto>> GetPagingDetailListAsync(PagingCheckDetailInput input);
-
+        /// <summary>
+        /// 删除盘点计划
+        /// </summary>
+        /// <param name="input"></param>
+        /// <returns></returns>
         Task DeleteAsync(IdIntInput input);
         /// <summary>
         /// 更新实盘数量
@@ -33,22 +44,43 @@ namespace WarehouseManagement.Checks
         /// <param name=""></param>
         /// <returns></returns>
         Task UpdateRealAmountAsync(UpdateCheckDetailDto input);
-
-        //账实一致确认
+        /// <summary>
+        /// 账实一致确认
+        /// </summary>
+        /// <param name="input"></param>
+        /// <returns></returns>
         Task<bool> InventoryConfirm(IdIntInput input);
-        //盘盈确认
+        /// <summary>
+        /// 盘盈确认
+        /// </summary>
+        /// <param name="input"></param>
+        /// <returns></returns>
         Task<bool> InventorySurplusConfirm(IdIntInput input);
-        //盘亏
+        /// <summary>
+        /// 盘亏
+        /// </summary>
+        /// <param name="input"></param>
+        /// <returns></returns>
         Task<bool> InventoryLossConfirm(IdIntInput input);
-
-        //盘盈入库
+        /// <summary>
+        /// 盘盈入库
+        /// </summary>
+        /// <param name="ArBoxRfid"></param>
+        /// <param name="cellName"></param>
+        /// <returns></returns>
         Task CreateSurplusIn(string ArBoxRfid, string cellName);
-        //盘亏出库
+        /// <summary>
+        /// 盘亏出库
+        /// </summary>
+        /// <param name="ArBoxRfid"></param>
+        /// <param name="cellName"></param>
+        /// <returns></returns>
         Task CreateLossOut(string ArBoxRfid, string cellName);
-        //盘点完成
+        /// <summary>
+        /// 盘点完成
+        /// </summary>
+        /// <param name="checkCode"></param>
+        /// <returns></returns>
         Task<bool> CheckComplete(string checkCode);
-
-
-
     }
 }

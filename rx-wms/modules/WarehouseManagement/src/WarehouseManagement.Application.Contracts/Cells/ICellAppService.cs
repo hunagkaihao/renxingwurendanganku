@@ -11,7 +11,6 @@ namespace WarehouseManagement.Cells
 {
     public interface ICellAppService : IApplicationService
     {
-
         /// <summary>
         /// 新增库位
         /// </summary>
@@ -42,10 +41,8 @@ namespace WarehouseManagement.Cells
         /// <param name="input"></param>
         /// <returns></returns>
         Task<CellDto> GetByCodeAsync(CreateCellDto input);
-
-        //Task<CellDto> CreateStationAsync(CreateStationDto input);
         /// <summary>
-        /// 分页查询书籍
+        /// 分页查询库位
         /// </summary>
         /// <param name="input"></param>
         /// <returns></returns>
@@ -56,29 +53,42 @@ namespace WarehouseManagement.Cells
         /// <param name="input">分页参数及可选库位关键字</param>
         /// <returns>有货库位、实物条码及基础物料编码；无法关联基础物料时编码为空</returns>
         Task<PagedResultDto<CellDto>> GetInventoryPagingListAsync(PagingInventoryCellInput input);
+        /// <summary>
+        /// 通过排获取库位清单
+        /// </summary>
+        /// <param name="input"></param>
+        /// <returns></returns>
         Task<ListResultDto<CellDto>> GetCellListByZAsync(PagingCellListInput input);
         /// <summary>
-        /// 更新书籍
+        /// 更新库位
         /// </summary>
         /// <param name="input"></param>
         /// <returns></returns>
         Task<CellDto> UpdateAsync(UpdateCellDto input);
-
         /// <summary>
         /// 将已录入的物料绑定到空库位。
         /// </summary>
         Task<CellDto> BindMaterialAsync(BindMaterialToCellDto input);
-
         /// <summary>
-        /// 删除书籍
+        /// 删除库位
         /// </summary>
         Task DeleteAsync(IdIntInput input);
-        
+        /// <summary>
+        /// 获取所有库位清单
+        /// </summary>
+        /// <returns></returns>
         Task<ListResultDto<CellDto>> AllListAsync();
-
+        /// <summary>
+        /// 设置库位使能
+        /// </summary>
+        /// <param name="input"></param>
+        /// <returns></returns>
         Task SetCellEnable(UpdateCellDto input);
+        /// <summary>
+        /// 设置库位失能
+        /// </summary>
+        /// <param name="input"></param>
+        /// <returns></returns>
         Task SetCellDisable(UpdateCellDto input);
-
-
     }
 }

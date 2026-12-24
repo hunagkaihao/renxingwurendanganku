@@ -11,21 +11,23 @@ namespace WarehouseManagement.Faces
 {
     public interface IFaceAppService : IApplicationService
     {
-
-        //添加人脸信息
+        /// <summary>
+        /// 添加人脸信息
+        /// </summary>
+        /// <param name="faces"></param>
+        /// <returns></returns>
         Task<FaceDto> FaceAddAsync(AddFaceDto faces);
-
-        //删除人脸信息
+        /// <summary>
+        /// 删除人脸信息
+        /// </summary>
+        /// <param name="userid"></param>
+        /// <returns></returns>
         Task<FaceDto> FaceDeleteAsync(string  userid);
-
-        //获取照片
+        /// <summary>
+        /// 获取照片
+        /// </summary>
+        /// <param name="userid"></param>
+        /// <returns></returns>
         Task<GetFaceDto> GetFaceByUserIdAsync(string userid);
-
-
-        
-
-
-
-
     }
 }

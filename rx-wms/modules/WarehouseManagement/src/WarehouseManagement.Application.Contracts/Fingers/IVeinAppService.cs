@@ -8,20 +8,25 @@ using WarehouseManagement.Fingers.Dto;
 
 namespace WarehouseManagement.Fingers
 {
-    public interface  IVeinAppService 
+    public interface IVeinAppService 
     {
-        
-        //添加指静脉
+        /// <summary>
+        /// 添加指静脉
+        /// </summary>
+        /// <param name="veins"></param>
+        /// <returns></returns>
         Task<VeinDto> VeinAddAsync(AddVeinDto veins);
-
-
-        
-        //删除指静脉
+        /// <summary>
+        /// 删除指静脉
+        /// </summary>
+        /// <param name="fingerId"></param>
+        /// <returns></returns>
         Task<VeinDto> VeinDeleteAsync(string fingerId);
-
-        //根据id获取指静脉
+        /// <summary>
+        /// 根据id获取指静脉
+        /// </summary>
+        /// <param name="userId"></param>
+        /// <returns></returns>
         Task<List<AddVeinDto>> GetVeinListByUserIdAsync(string userId);
-
-
     }
 }
