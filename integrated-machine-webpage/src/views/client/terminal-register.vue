@@ -8,7 +8,8 @@
       <section class="sample-login-card registration-card">
         <div class="registration-card-header">
           <span class="sample-login-badge">人员与特征管理</span>
-          <button v-if="authorized" type="button" class="sample-login-back" @click="exitFullscreen">
+          <button v-if="authorized" type="button" class="sample-login-back"
+                  :disabled="fullscreenExiting" @click="requestFullscreenExit">
             <Icon type="md-contract" aria-hidden="true" /> 退出全屏
           </button>
         </div>
@@ -104,6 +105,15 @@
         <p class="sample-login-tip">录入成功后自动绑定所选账号。操作期间请等待结果，退出注册后将清除管理员会话。</p>
       </section>
     </main>
+    <Modal :value="confirmFullscreenExit" title="退出全屏" :mask-closable="false" :closable="false"
+      :transfer="false" @on-cancel="confirmFullscreenExit = false">
+      <p>确定退出全屏？当前注册页面和已填写的内容会保留。</p>
+      <template slot="footer">
+        <Button @click="confirmFullscreenExit = false">取消</Button>
+        <button v-if="confirmFullscreenExit && authorized" type="button" class="ivu-btn ivu-btn-primary"
+          data-terminal-exit-fullscreen @click="exitFullscreen">确认退出</button>
+      </template>
+    </Modal>
     <Modal :value="!!featureDeleteTarget" title="确认删除特征" :mask-closable="false" :closable="false"
       :transfer="false" @on-cancel="cancelDeleteFeature">
       <p v-if="featureDeleteTarget">
@@ -140,6 +150,7 @@ import AbpBase from '../../lib/abpbase';
 import Util from '../../lib/util';
 import AppConsts from '../../lib/appconst';
 import TerminalCameraPreview from './terminal-camera-preview.vue';
+import { waitForEdgeFullscreenExit } from '../../lib/terminal-edge-fullscreen';
 import { RegistrationUser, RegistrationBinding, RegistrationProgress, isTerminalAdmin, checkRegistrationAccess, searchRegistrationUsers, registrationRoles,
   createRegistrationUser, deleteRegistrationUser, registrationBindings, deleteRegistrationFeature, enrollRegistrationUser, registrationError, registrationUserError,
   createRegistrationOperationId, registrationProgress } from '../../lib/terminal-registration';
@@ -191,6 +202,10 @@ export default class TerminalRegister extends AbpBase {
   successMessage: string = '';
   /** 窗口无法通过网页全屏接口退出时显示浏览器操作提示。 */
   fullscreenNotice: string = '';
+  /** 页面内退出确认的显示状态，点击取消时保持全屏。 */
+  confirmFullscreenExit = false;
+  /** 等待全屏退出结果期间阻止重复点击。 */
+  fullscreenExiting = false;
   /** 设备返回的本次指静脉进度，只在原录入请求成功后展示绑定完成。 */
   veinProgress: RegistrationProgress | null = null;
   /** 进度查询故障单独提示，不中断仍在执行的设备录入。 */
@@ -562,18 +577,43 @@ export default class TerminalRegister extends AbpBase {
   /** 主动退出人员注册，清理工作由组件销毁钩子统一执行。 */
   back() { if (!this.busy) this.$router.replace({ name: 'client' }); }
 
-  /** 退出网页发起的全屏，保留当前人员注册会话和表单。 */
-  async exitFullscreen() {
-    if (!this.authorized) return;
+  /** 打开页面内确认弹窗，首次点击不改变浏览器全屏状态。 */
+  requestFullscreenExit() {
+    if (!this.authorized || this.fullscreenExiting) return;
     this.fullscreenNotice = '';
-    if (!document.fullscreenElement || !document.exitFullscreen) {
-      this.fullscreenNotice = '若当前使用 F11 全屏，请先按 F11 退出。以后可从操作台点击「进入全屏」，再用此按钮退出。';
-      return;
-    }
+    this.confirmFullscreenExit = true;
+  }
+
+  /** 确认后退出网页或 Edge 普通全屏，保留人员注册会话和表单。 */
+  async exitFullscreen() {
+    if (!this.authorized || !this.confirmFullscreenExit || this.fullscreenExiting) return;
+    this.confirmFullscreenExit = false;
+    this.fullscreenExiting = true;
     try {
-      await document.exitFullscreen();
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        const status = await waitForEdgeFullscreenExit();
+        if (this.disposed || status === 'ok') return;
+        switch (status) {
+          case 'unsupported-page':
+            this.fullscreenNotice = '请在一体机上通过 localhost 或 127.0.0.1 打开人员注册页。';
+            break;
+          case 'extension-error':
+          case 'timeout':
+            this.fullscreenNotice = '未收到 Edge 全屏扩展的响应，请重新加载 1.1.0 扩展并刷新页面，或按 F11。';
+            break;
+          case 'unsupported-window':
+            this.fullscreenNotice = '当前窗口不是可退出的普通 F11 全屏窗口。';
+            break;
+          default:
+            this.fullscreenNotice = 'Edge 未完成退出全屏，请按 F11。';
+        }
+      }
     } catch {
-      this.fullscreenNotice = '浏览器未能退出全屏，请按 Esc 或 F11。';
+      if (!this.disposed) this.fullscreenNotice = '浏览器未能退出全屏，请按 Esc 或 F11。';
+    } finally {
+      this.fullscreenExiting = false;
     }
   }
 
