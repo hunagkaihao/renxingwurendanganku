@@ -37,6 +37,10 @@ html {
   /* 阻止视口横向导航和纵向下拉刷新，页面内部仍可正常滚动。 */
   overscroll-behavior: none;
 }
+/* 独立滚动区域和挂在 body 下的弹窗也允许拖动滚动，但禁用触屏捏合缩放。 */
+* {
+  touch-action: pan-x pan-y;
+}
 body {
   user-select: none;
 }

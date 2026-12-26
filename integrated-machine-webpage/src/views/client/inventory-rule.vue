@@ -201,7 +201,7 @@ export default class InventoryRulePage extends Vue {
 
 <style scoped>
 .inventory-rule {
-  height: 100%; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y pinch-zoom;
+  height: 100%; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y;
   padding: 12px clamp(16px, 5vw, 64px) 48px; color: #17334d; background: #f2f6fb;
 }
 .rule-header, .rule-card { max-width: 850px; margin: 0 auto; }
