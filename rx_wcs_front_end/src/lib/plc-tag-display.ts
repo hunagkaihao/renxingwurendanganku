@@ -25,7 +25,7 @@ const doorSignals: Record<string, { label: string; meanings: Record<number, stri
   WindowHasArchive: { label: '窗口档案盒检测', meanings: { 0: '无档案', 1: '有档案' } }
 };
 const scalarTags: Record<string, { label: string; meanings?: Record<number, string> }> = {
-  Lm_State: { label: '龙门状态', meanings: { 1: '空闲' } },
+  Lm_State: { label: '龙门状态', meanings: { 0: '非空闲', 1: '空闲' } },
   Lm_Zero: { label: '龙门原点', meanings: { 0: '不在原点', 1: '在原点' } },
   EmergencyStop: { label: '急停状态', meanings: { 0: '急停中', 1: '正常' } },
   Mover_Pos: { label: '移栽安全', meanings: { 1: '伸出位', 2: '缩回位' } },
@@ -46,6 +46,30 @@ const scalarTags: Record<string, { label: string; meanings?: Record<number, stri
 /** 保留原始数值，只有协议已定义的取值才附加中文含义。 */
 function describe(value: number, meanings: Record<number, string>): string | number {
   return meanings[value] === undefined ? value : `${value}（${meanings[value]}）`;
+}
+
+/** 查找标量点位的中文名称及取值，与点位监控和订单详情共用。 */
+function describeSignal(name: string, raw: string): TagDisplay | undefined {
+  const doorPoint = /^(Status|Cmd|WindowHasArchive)_(\d+)$/.exec(name);
+  const definition = doorPoint ? doorSignals[doorPoint[1]] : scalarTags[name];
+  if (!definition) return;
+
+  const label = doorPoint ? `柜门 ${doorPoint[2]} ${definition.label}` : definition.label;
+  const value = raw.trim().toLowerCase();
+  if (!definition.meanings || !/^(true|false|\d+)$/.test(value)) return { label, fields: [] };
+  const number = value === 'true' ? 1 : value === 'false' ? 0 : Number(value);
+  return { label, fields: [{ label: '', value: describe(number, definition.meanings) }] };
+}
+
+/** 解释调度前提的实测值和目标值，保留未知点位和其他原始执行信息。 */
+export function formatPlcConditionInfo(message: string): string {
+  return message.replace(/[\w-]+\.([\w-]+)为([^，,。；;\r\n]+)[，,]\s*非目标值([^，,。；;\r\n]+)/g,
+    (original, name: string, actual: string, expected: string) => {
+      const reading = describeSignal(name, actual);
+      if (!reading) return original;
+      const target = describeSignal(name, expected);
+      return `${reading.label}当前为${reading.fields[0]?.value ?? actual}，要求${target?.fields[0]?.value ?? expected}`;
+    });
 }
 
 /** 按监控接口的十进制字节列表读取整帧，字节数或格式异常时交由页面显示原值。 */
@@ -130,13 +154,5 @@ export function formatPlcTag(tag: PlcTag): TagDisplay | undefined {
   const frameLabel = doorFrame ? `柜门 ${doorCode} ${doorFrame[2] === 'Cmd' ? '命令' : '反馈'}` : frameLabels[name];
   if (frameLabel) return { label: frameLabel, fields: readable ? decodeFrame(name, raw) : [] };
 
-  const doorPoint = /^(Status|Cmd|WindowHasArchive)_(\d+)$/.exec(name);
-  const definition = doorPoint ? doorSignals[doorPoint[1]] : scalarTags[name];
-  if (!definition) return;
-
-  const label = doorPoint ? `柜门 ${doorPoint[2]} ${definition.label}` : definition.label;
-  const value = raw.trim().toLowerCase();
-  if (!readable || !definition.meanings || !/^(true|false|\d+)$/.test(value)) return { label, fields: [] };
-  const number = value === 'true' ? 1 : value === 'false' ? 0 : Number(value);
-  return { label, fields: [{ label: '', value: describe(number, definition.meanings) }] };
+  return describeSignal(name, readable ? raw : '');
 }

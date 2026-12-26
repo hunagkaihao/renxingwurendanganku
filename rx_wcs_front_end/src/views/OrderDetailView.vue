@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { useRoute, useRouter } from 'vue-router';
 import { getOrder } from '../api/wcs';
+import { formatPlcConditionInfo } from '../lib/plc-tag-display';
 import type { OrderInfo, OrderJob } from '../types/wcs';
 
 const route = useRoute();
@@ -49,7 +50,11 @@ onMounted(refreshOrder);
       <el-table-column prop="nodeName" label="执行节点" />
       <el-table-column prop="cmdName" label="命令" />
       <el-table-column prop="state" label="状态" />
-      <el-table-column prop="execInfo" label="执行信息" />
+      <el-table-column prop="execInfo" label="执行信息" min-width="240">
+        <template #default="{ row }">
+          <span :title="row.execInfo">{{ formatPlcConditionInfo(row.execInfo ?? '') }}</span>
+        </template>
+      </el-table-column>
     </el-table>
   </section>
 </template>

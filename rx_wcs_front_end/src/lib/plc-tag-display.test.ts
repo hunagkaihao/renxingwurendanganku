@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatPlcTag } from './plc-tag-display';
+import { formatPlcConditionInfo, formatPlcTag } from './plc-tag-display';
 
 function display(name: string, value: string, quality = 'Good') {
   return formatPlcTag({
@@ -8,6 +8,21 @@ function display(name: string, value: string, quality = 'Good') {
 }
 
 describe('新版 PLC DB 块中文显示', () => {
+  it('将订单工步中龙门和柜门的当前值及目标值显示为中文', () => {
+    expect(formatPlcConditionInfo('Job执行前提尚未满足，Plc1.Lm_State为0，非目标值1'))
+      .toBe('Job执行前提尚未满足，龙门状态当前为0（非空闲），要求1（空闲）');
+    expect(formatPlcConditionInfo('Plc1.Status_12008为False，非目标值True。'))
+      .toBe('柜门 12008 门锁传感器当前为0（未关到位），要求1（关门到位）。');
+  });
+
+  it('保留未定义的状态号及其他执行信息', () => {
+    expect(formatPlcConditionInfo('Plc1.Lm_State为9，非目标值1'))
+      .toBe('龙门状态当前为9，要求1（空闲）');
+    const unknown = 'Plc1.SiteSignal为3，非目标值4';
+    expect(formatPlcConditionInfo(unknown)).toBe(unknown);
+    expect(formatPlcConditionInfo('设备执行完成')).toBe('设备执行完成');
+  });
+
   it('解码柜门反馈中的大端任务号和执行状态', () => {
     expect(display('Door8_Response', '0,10,11,105,0,2,0,0,0,0,0,0')).toMatchObject({
       label: '柜门 12008 反馈',
