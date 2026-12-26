@@ -257,8 +257,12 @@ class AppModule implements Module<AppState, any>{
             }
             return response;
         },
-        async getWCSStatus(content: ActionContext<AppState, any>, payload: any) {
-            return await ajax.get("/api/services/app/DAClient/GetWCSServerStatus");
+        /** 通过当前 WMS 查询其配置的 WCS 调度状态，支持未登录的操作台。 */
+        async getWCSStatus() {
+            const response = await axios.get<string>(appconst.remoteServiceBaseUrl + '/api/WcsTasks/serviceStatus', {
+                timeout: 5000
+            });
+            return response.data;
         },
         async getMJJStatus(content: ActionContext<AppState, any>, payload: any) {
             return await ajax.get("/api/services/app/DAClient/GetMJJServerStatus?mjjName="+payload.mjjName);

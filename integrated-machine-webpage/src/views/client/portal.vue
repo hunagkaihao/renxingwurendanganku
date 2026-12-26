@@ -71,9 +71,10 @@
 
     <footer class="portal-footer"><span>智慧无人库 · 自助操作台</span><span>请按页面指引操作</span></footer>
     <Modal v-model="statusModalShow" title="服务连接状态" :footer-hide="true">
-      <p>{{ serviceConnect ? 'WMS 服务已连接。' : 'WMS 服务暂时无法访问，请检查服务连接。' }}</p>
+      <p>{{ wmsStatusPending ? '正在检查 WMS 服务…' : (serviceConnect ? 'WMS 服务已连接。' : 'WMS 服务暂时无法访问，请检查服务连接。') }}</p>
+      <p>{{ wcsStatusText }}</p>
       <p style="margin-top:12px">设备运行状态请以业务任务反馈及现场状态为准。</p>
-      <Button style="margin-top:16px" :loading="wmsStatusPending" @click="validator">重新检查</Button>
+      <Button style="margin-top:16px" :loading="wmsStatusPending || wcsStatusPending" @click="refreshServiceStatus">重新检查</Button>
     </Modal>
     <userlogin v-model="createModalShow"></userlogin>
   </div>
@@ -102,7 +103,10 @@ export default class Login extends AbpBase {
   intervalId:number=0;
   statusModalShow:boolean=false;
   serviceConnect:boolean=false;//首次检查通过前不显示已连接
-  wcsStatusFlag:boolean=true;//WCS服务器连接状态
+  /** WMS 上报的 WCS 调度状态，首次打开前暂无结果。 */
+  wcsServiceStatus = '';
+  /** 避免弹窗重复发起 WCS 状态请求。 */
+  wcsStatusPending = false;
   mjgStatusFlag:boolean=true;//密集架连接状态
   scadaStatusFlag:boolean=true;//SCADA连接状态
   createModalShow:boolean=false;//登录页面
@@ -137,13 +141,44 @@ export default class Login extends AbpBase {
    this.neverTip = flag
  }
 
- openStatus()
- {
-  
+  /** 打开服务状态弹窗，并查询当前 WCS 状态。 */
+  openStatus() {
+    this.statusModalShow = true;
+    this.checkWcsStatus();
+  }
 
-    this.statusModalShow=true;
-   
- }
+  /** 将 WCS 连接情况与调度状态一起显示。 */
+  get wcsStatusText(): string {
+    if (this.wcsStatusPending) return '正在检查 WCS 服务…';
+    switch (this.wcsServiceStatus) {
+      case 'Running': return 'WCS 服务已连接，调度正在运行。';
+      case 'Pause': return 'WCS 服务已连接，调度已暂停。';
+      case 'Unknown': return 'WCS 服务已连接，调度状态未知。';
+      case 'Simulation': return 'WCS 当前使用 WMS 模拟模式。';
+      case 'Disabled': return 'WMS 未启用 WCS 服务。';
+      case 'Unconfigured': return 'WMS 尚未配置有效的 WCS 地址。';
+      default: return '暂时无法确认 WCS 服务状态。';
+    }
+  }
+
+  /** 刷新弹窗中的两个服务状态。 */
+  refreshServiceStatus() {
+    this.validator();
+    this.checkWcsStatus();
+  }
+
+  /** 独立获取 WCS 状态，查询失败不影响首页 WMS 连接标识。 */
+  async checkWcsStatus() {
+    if (this.wcsStatusPending) return;
+    this.wcsStatusPending = true;
+    try {
+      this.wcsServiceStatus = await this.$store.dispatch('app/getWCSStatus');
+    } catch {
+      this.wcsServiceStatus = 'Unavailable';
+    } finally {
+      this.wcsStatusPending = false;
+    }
+  }
   /** 人员注册始终要求本轮管理员账号密码登录，设备是否可用由录入接口检查。 */
   userRegister()
   {

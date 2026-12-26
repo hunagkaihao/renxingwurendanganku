@@ -11,6 +11,8 @@ namespace WarehouseManagement.WcsTasks
 {
     public interface IWcsTaskAppService : IApplicationService
     {
+        /// <summary>获取 WMS 所配置的 WCS 服务连接和调度状态，供终端首页显示。</summary>
+        Task<string> GetServiceStatusAsync();
         Task<bool> CancelTask();
         //获取通讯状态
         Task<ResultCommuStatesDto> CommuState();

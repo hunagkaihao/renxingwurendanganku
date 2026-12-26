@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using Swashbuckle.AspNetCore.Annotations;
+using Microsoft.AspNetCore.Authorization;
 using System.Threading.Tasks;
 using WarehouseManagement.WcsTasks.Dto;
 
@@ -15,6 +16,13 @@ namespace WarehouseManagement.WcsTasks
         {
             _wcsTaskAppService = wcsTaskAppService;
         }
+
+        /// <inheritdoc />
+        [AllowAnonymous]
+        [HttpGet("serviceStatus")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        [SwaggerOperation(summary: "查询终端首页的 WCS 服务状态", Tags = new[] { "WcsTasks" })]
+        public Task<string> GetServiceStatusAsync() => _wcsTaskAppService.GetServiceStatusAsync();
 
         [HttpPost("cancel")]
         [SwaggerOperation(summary: "取消任务", Tags = new[] { "WcsTasks" })]

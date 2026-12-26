@@ -19,6 +19,9 @@ namespace WarehouseManagement.WcsTasks
             _wcsApiManager = wcsApiManager;
             _cellRepository = cellRepository;
         }
+        /// <inheritdoc />
+        public Task<string> GetServiceStatusAsync() => _wcsApiManager.GetServiceStatusAsync();
+
         public async Task<bool> CancelTask()
         {
             //暂停任务接受

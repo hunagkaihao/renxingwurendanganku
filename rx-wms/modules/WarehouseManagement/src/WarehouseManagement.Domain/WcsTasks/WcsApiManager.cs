@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Reflection.Emit;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Lion.AbpPro.ConfigurationOptions;
 using Lion.AbpPro.Extension.Customs.Http;
@@ -31,6 +32,34 @@ namespace WarehouseManagement.WcsTasks
         public string WCSServer { get; set; }
         public bool WCSEnable { get; set; }
         public bool WCSSimulation { get; set; }
+
+        /// <summary>查询 WMS 已配置的 WCS 调度状态，最多等待三秒。模拟模式不探测现场服务。</summary>
+        public async Task<string> GetServiceStatusAsync()
+        {
+            if (WCSSimulation)
+                return "Simulation";
+            if (!WCSEnable)
+                return "Disabled";
+            if (!Uri.TryCreate($"{WCSServer?.TrimEnd('/')}/wcs/dispatch/core/wcsStatus", UriKind.Absolute, out var endpoint) ||
+                (endpoint.Scheme != Uri.UriSchemeHttp && endpoint.Scheme != Uri.UriSchemeHttps))
+                return "Unconfigured";
+
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            using var client = _httpClientFactory.CreateClient("TTWCS");
+            try
+            {
+                var state = (await client.GetStringAsync(endpoint, timeout.Token)).Trim();
+                return state is "Running" or "Pause" or "Unknown" ? state : "Unavailable";
+            }
+            catch (HttpRequestException)
+            {
+                return "Unavailable";
+            }
+            catch (OperationCanceledException)
+            {
+                return "Unavailable";
+            }
+        }
 
         /// <summary>柜门反馈包含关门到位信号及可空的窗口有料信号。</summary>
         public sealed class DepositDoorState
