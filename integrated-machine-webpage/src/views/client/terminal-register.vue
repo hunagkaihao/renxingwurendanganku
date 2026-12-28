@@ -142,7 +142,7 @@
       </template>
     </Modal>
     <Modal :value="!!resetTarget" title="忘记密码" :mask-closable="false" :closable="false"
-      :transfer="false" @on-cancel="cancelPasswordReset">
+      class="registration-password-reset" :width="760" :transfer="false" @on-cancel="cancelPasswordReset">
       <form v-if="resetTarget" class="registration-delete-confirm" @submit.prevent="confirmPasswordReset">
         <p>为账号 <strong>{{ resetTarget.userName }}</strong> 重设登录密码。</p>
         <div v-for="field in resetPasswordFields" :key="field.key">
