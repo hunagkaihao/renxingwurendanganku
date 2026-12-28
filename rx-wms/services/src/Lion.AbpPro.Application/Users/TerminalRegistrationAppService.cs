@@ -262,11 +262,43 @@ namespace Lion.AbpPro.Users
                 throw new UserFriendlyException("请选择当前租户中的 WMS 人员。");
 
             await _identityOptions.SetAsync();
-            var resetToken = await userManager.GeneratePasswordResetTokenAsync(user);
-            var result = await userManager.ResetPasswordAsync(user, resetToken, input.NewPassword);
-            if (!result.Succeeded)
-                throw new UserFriendlyException(result.Errors.FirstOrDefault()?.Description ?? "密码重设失败，请检查 WMS 密码规则。");
-            await work.CompleteAsync();
+            var originalOptions = userManager.Options;
+
+            try
+            {
+                userManager.Options = new IdentityOptions
+                {
+                    ClaimsIdentity = originalOptions.ClaimsIdentity,
+                    Password = originalOptions.Password,
+                    Lockout = originalOptions.Lockout,
+                    SignIn = originalOptions.SignIn,
+                    Tokens = originalOptions.Tokens,
+                    Stores = originalOptions.Stores,
+                    User = new UserOptions
+                    {
+                        AllowedUserNameCharacters =
+                            originalOptions.User.AllowedUserNameCharacters,
+                        RequireUniqueEmail = false
+                    }
+                };
+
+                var resetToken = await userManager
+                    .GeneratePasswordResetTokenAsync(user);
+
+                var result = await userManager.ResetPasswordAsync(
+                    user, resetToken, input.NewPassword);
+
+                if (!result.Succeeded)
+                    throw new UserFriendlyException(
+                        result.Errors.FirstOrDefault()?.Description
+                        ?? "密码重设失败，请检查 WMS 密码规则。");
+
+                await work.CompleteAsync();
+            }
+            finally
+            {
+                userManager.Options = originalOptions;
+            }
         }
 
         /// <summary>核对真实管理员身份并单独保存登录失败计数，避免后续业务异常回滚锁定记录。</summary>
