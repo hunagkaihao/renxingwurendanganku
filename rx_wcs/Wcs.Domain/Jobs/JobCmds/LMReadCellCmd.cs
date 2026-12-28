@@ -60,7 +60,7 @@ namespace Wcs.Jobs.JobCmds
             bool ret = _jobCmdHelper.GetPlcCellXYZOfCheckTask(
                 Owner.MyJob.TaskId,
                 out ushort column, out ushort face, out ushort sRow, out ushort sLayer, out ushort sSect, out ushort sColInSect, out int sSpecsVal,
-                out ushort eRow, out _, out ushort eSect, out ushort eColInSect, out int eSpecsVal,
+                out ushort eRow, out ushort eLayer, out ushort eSect, out ushort eColInSect, out int eSpecsVal,
                 out string failedReason);
             if (!ret)
                 return new OpResultInDispatchSvc() { IsOK = false, Message = failedReason };
@@ -69,9 +69,9 @@ namespace Wcs.Jobs.JobCmds
                 return new OpResultInDispatchSvc() { IsOK = false, Message = "盘点库位坐标超出 PLC 反馈的 Byte 范围（0–255）" };
 
             mCmdValue = Db500GantryCommand.Inventory(Owner.MyJob.Id, column, face, sLayer,
-                sSect, sColInSect, sSpecsVal, eRow, eSect, eColInSect, eSpecsVal);
+                sSect, sColInSect, sSpecsVal, eRow, eLayer, eSect, eColInSect, eSpecsVal);
 
-            PlcRow = sRow; //盘点第起始库位和终止库位在同一排，同一层上
+            PlcRow = sRow; // 仿真按库位资料中的排号取库位，DB500 终点使用物理列面换算的排号。
             PlcLayer = sLayer;
             _rack = (column, face, sLayer);
 

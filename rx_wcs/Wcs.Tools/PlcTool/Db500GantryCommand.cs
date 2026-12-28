@@ -47,9 +47,9 @@ public static class Db500GantryCommand
     /// <summary>生成功能码固定为 4 的同面同层盘库命令。起点传物理列、面，终点按接口传 PLC 排号。</summary>
     public static byte[] Inventory(int jobId, ushort column, ushort face,
         ushort layer, ushort startSection, ushort startPosition, int startProduct, ushort endRow,
-        ushort endSection, ushort endPosition, int endProduct) =>
+        ushort endLayer, ushort endSection, ushort endPosition, int endProduct) =>
         Pack(function: 4, jobId, column, face, layer, startSection, startPosition, startProduct,
-            endRow, layer, endSection, endPosition, endProduct);
+            endRow, endLayer, endSection, endPosition, endProduct);
 
     /// <summary>按 DB500 字段顺序写入 UInt，最后两个字节留作 CRC。</summary>
     private static byte[] Pack(ushort function, int jobId, ushort column, ushort face, ushort layer,

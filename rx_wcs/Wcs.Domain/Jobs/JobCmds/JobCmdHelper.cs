@@ -452,17 +452,19 @@ public class JobCmdHelper : ISingletonDependency
                 return false;
             }
 
-            endRow = (ushort)cell.RowForPlc;
             endLayer = (ushort)cell.LayerForPlc;
             endSectNo = (ushort)cell.SectNoForPlc;
             endColNoInSect = (ushort)cell.ColNoInSectForPlc;
-            // DB500 未提供终点面号，DB501 盘点反馈按同一排、层反查库位。
-            if (StockCellResolver.GetRackPosition(startCell, _mjjManager) != StockCellResolver.GetRackPosition(cell, _mjjManager) || startRow != endRow || startLayer != endLayer)
+            var endRack = StockCellResolver.GetRackPosition(cell, _mjjManager);
+            if (StockCellResolver.GetRackPosition(startCell, _mjjManager) != endRack ||
+                startCell.RowForPlc != cell.RowForPlc || startLayer != endLayer)
             {
                 failedReason = "盘点起点和终点必须在同一面、同一层";
                 return false;
             }
 
+            // DB500 终点按物理列面连续编号：第 1 列右面为第 2 排，第 2 列左右面为第 3、4 排。
+            endRow = (ushort)((endRack.Column - 1) * 2 + endRack.Face);
             endCellSpecsVal = startCellSpecsVal;
             return true;
         }
