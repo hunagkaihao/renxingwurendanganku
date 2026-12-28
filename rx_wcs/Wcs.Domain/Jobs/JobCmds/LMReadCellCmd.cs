@@ -3,7 +3,6 @@ using Wcs.Cells;
 using System.Linq;
 using Wcs.Jobs.JobWorker;
 using Wcs.Jobs.Models;
-using Wcs.Nodes;
 using Wcs.Notifiers;
 using Wcs.PlcTool;
 using System;
@@ -20,7 +19,6 @@ namespace Wcs.Jobs.JobCmds
 
         private readonly PlcHelper _plcHelper;
         private readonly ICellRepository _cellRepository;
-        private readonly NodeManager _nodeManager;
         private readonly JobCmdHelper _jobCmdHelper;
         private readonly NotifierManager _notifierManager;
         private readonly CheckMsgQHelper _checkMsgQHelper;
@@ -39,14 +37,12 @@ namespace Wcs.Jobs.JobCmds
             PlcHelper plcHelper,
             ICellRepository cellRepository,
             JobCmdHelper jobCmdHelper,
-            NodeManager nodeManager,
             NotifierManager notifierManager,
             CheckMsgQHelper checkMsgQHelper)
         {
             _plcHelper = plcHelper;
             _cellRepository = cellRepository;
             _jobCmdHelper = jobCmdHelper;
-            _nodeManager = nodeManager;
             _notifierManager = notifierManager;
             _checkMsgQHelper = checkMsgQHelper;
             mCmdValue = null;
@@ -61,12 +57,6 @@ namespace Wcs.Jobs.JobCmds
             if (Owner.MyJob == null)
                 return new OpResultInDispatchSvc() { IsOK = false, Message = $"当前命令所属Job为空" };
 
-            //获取对应的Cmd定义，并获取命令值
-            var cmd = _nodeManager.GetNodeCmdAsync("13", WcsConsts.NodeType_ReadCell).GetAwaiter().GetResult();
-            if (cmd == null)
-                return new OpResultInDispatchSvc() { IsOK = false, Message = $"查询龙门读库位命令信息失败" };
-            ushort cmdNo = (ushort)cmd.NodeCmdValue;
-
             bool ret = _jobCmdHelper.GetPlcCellXYZOfCheckTask(
                 Owner.MyJob.TaskId,
                 out ushort column, out ushort face, out ushort sRow, out ushort sLayer, out ushort sSect, out ushort sColInSect, out int sSpecsVal,
@@ -78,7 +68,7 @@ namespace Wcs.Jobs.JobCmds
                 sSect > byte.MaxValue || eSect > byte.MaxValue || sColInSect > byte.MaxValue || eColInSect > byte.MaxValue)
                 return new OpResultInDispatchSvc() { IsOK = false, Message = "盘点库位坐标超出 PLC 反馈的 Byte 范围（0–255）" };
 
-            mCmdValue = Db500GantryCommand.Inventory(cmdNo, Owner.MyJob.Id, column, face, sLayer,
+            mCmdValue = Db500GantryCommand.Inventory(Owner.MyJob.Id, column, face, sLayer,
                 sSect, sColInSect, sSpecsVal, eRow, eSect, eColInSect, eSpecsVal);
 
             PlcRow = sRow; //盘点第起始库位和终止库位在同一排，同一层上
