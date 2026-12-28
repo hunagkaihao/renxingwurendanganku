@@ -58,7 +58,10 @@
               <template v-if="selectedUser">
                 <div class="registration-selected-actions">
                   <p class="registration-selected">正在为 <strong>{{ selectedUser.name || selectedUser.userName }}</strong>（{{ selectedUser.userName }}）录入</p>
-                  <button type="button" class="registration-delete-user" :disabled="busy" @click="showDeleteUser">删除用户</button>
+                  <div class="registration-account-actions">
+                    <button type="button" class="sample-login-back" :disabled="busy" @click="showPasswordReset">忘记密码</button>
+                    <button type="button" class="registration-delete-user" :disabled="busy" @click="showDeleteUser">删除用户</button>
+                  </div>
                 </div>
                 <div class="registration-bindings">
                   <strong>当前特征绑定</strong>
@@ -138,6 +141,25 @@
           @click="confirmDeleteUser">{{ busy ? '正在删除…' : '确认删除' }}</button>
       </template>
     </Modal>
+    <Modal :value="!!resetTarget" title="忘记密码" :mask-closable="false" :closable="false"
+      :transfer="false" @on-cancel="cancelPasswordReset">
+      <form v-if="resetTarget" class="registration-delete-confirm" @submit.prevent="confirmPasswordReset">
+        <p>为账号 <strong>{{ resetTarget.userName }}</strong> 重设登录密码。</p>
+        <div v-for="field in resetPasswordFields" :key="field.key">
+          <label :for="field.id">{{ field.label }}</label>
+          <input :id="field.id" v-model="resetForm[field.key]" type="password" :autocomplete="field.autocomplete"
+            :disabled="busy" required @click.stop="openRegistrationKeyboard(field.key, $event)">
+          <TerminalKeyboard v-if="registrationKeyboardField === field.key" :disabled="busy"
+            @click.native.stop @type-key="typeRegistrationKey" />
+        </div>
+        <p v-if="resetError" class="sample-login-error" role="alert">{{ resetError }}</p>
+      </form>
+      <template slot="footer">
+        <Button :disabled="busy" @click="cancelPasswordReset">取消</Button>
+        <Button type="primary" :loading="busy" :disabled="!resetForm.administratorPassword || !resetForm.newPassword || !resetForm.confirmNewPassword"
+          @click="confirmPasswordReset">确认重设</Button>
+      </template>
+    </Modal>
   </div>
 </template>
 <script lang="ts">
@@ -152,11 +174,13 @@ import TerminalKeyboard from './terminal-keyboard.vue';
 import { typeTerminalKey } from '../../lib/terminal-keyboard';
 import { waitForEdgeFullscreenExit } from '../../lib/terminal-edge-fullscreen';
 import { RegistrationUser, RegistrationBinding, RegistrationProgress, isTerminalAdmin, checkRegistrationAccess, searchRegistrationUsers, registrationRoles,
-  createRegistrationUser, deleteRegistrationUser, registrationBindings, deleteRegistrationFeature, enrollRegistrationUser, registrationError, registrationUserError,
+  createRegistrationUser, deleteRegistrationUser, resetRegistrationPassword, registrationBindings, deleteRegistrationFeature, enrollRegistrationUser, registrationError, registrationUserError,
   createRegistrationOperationId, registrationProgress } from '../../lib/terminal-registration';
 
 /** 新增人员表单中使用屏幕键盘的编辑字段。 */
 type RegistrationField = 'userName' | 'name' | 'password' | 'confirmPassword';
+/** 密码重设弹窗中使用屏幕键盘的字段。 */
+type ResetPasswordField = 'administratorPassword' | 'newPassword' | 'confirmNewPassword';
 
 /** 管理员专用人员注册页，复用 WMS 账号和绑定，所有设备操作均经 WMS 授权后执行。 */
 @Component({ components: { TerminalCameraPreview, TerminalKeyboard } })
@@ -185,6 +209,16 @@ export default class TerminalRegister extends AbpBase {
   deleteTarget: RegistrationUser | null = null;
   deletePassword = '';
   deleteError = '';
+  /** 锁定待重设密码的账号，并临时保存弹窗输入。 */
+  resetTarget: RegistrationUser | null = null;
+  resetForm = { administratorPassword: '', newPassword: '', confirmNewPassword: '' };
+  resetError = '';
+  /** 密码重设需要管理员凭证及两次新密码输入。 */
+  readonly resetPasswordFields = [
+    { key: 'administratorPassword', id: 'reset-administrator-password', label: '当前管理员密码', autocomplete: 'current-password' },
+    { key: 'newPassword', id: 'reset-new-password', label: '新密码', autocomplete: 'new-password' },
+    { key: 'confirmNewPassword', id: 'reset-confirm-password', label: '确认新密码', autocomplete: 'new-password' }
+  ] as const;
   /** 页面内删除确认锁定人员和特征编号，避免浏览器原生弹窗打断全屏。 */
   featureDeleteTarget: {
     userId: string; userName: string; bindingId: string; method: 'face' | 'vein'; name: string; number: number;
@@ -203,7 +237,7 @@ export default class TerminalRegister extends AbpBase {
     { key: 'confirmPassword', id: 'new-person-confirm', label: '确认初始密码', type: 'password', autocomplete: 'new-password' }
   ] as const;
   /** 当前屏幕键盘绑定的新增人员字段，空字符串表示关闭。 */
-  registrationKeyboardField: RegistrationField | '' = '';
+  registrationKeyboardField: RegistrationField | ResetPasswordField | '' = '';
   /** 当前录入方式：face 或 vein。 */
   method: string = 'face';
   /** 最近一次操作失败原因。 */
@@ -406,6 +440,60 @@ export default class TerminalRegister extends AbpBase {
     if (!this.disposed) this.successMessage = `账号 ${target.userName} 已删除。`;
   }
 
+  /** 显示当前选中账号，避免重设请求被后续人员选择改变。 */
+  showPasswordReset() {
+    if (!this.authorized || this.busy || !this.selectedUser) return;
+    this.clearPasswordResetForm();
+    this.resetTarget = this.selectedUser;
+    this.errorMessage = '';
+    this.successMessage = '';
+  }
+
+  /** 取消重设，清除为本次操作输入的密码。 */
+  cancelPasswordReset() {
+    if (this.busy) return;
+    this.resetTarget = null;
+    this.clearPasswordResetForm();
+  }
+
+  /** 清除重设弹窗中的密码、输入焦点和提示。 */
+  private clearPasswordResetForm() {
+    this.resetForm = { administratorPassword: '', newPassword: '', confirmNewPassword: '' };
+    this.resetError = '';
+    this.closeRegistrationKeyboard();
+  }
+
+  /** 校验两次新密码后，请求 WMS 验证管理员密码并重设选定账号。 */
+  async confirmPasswordReset() {
+    const target = this.resetTarget;
+    const { administratorPassword, newPassword, confirmNewPassword } = this.resetForm;
+    if (!this.authorized || this.busy || !target || !administratorPassword || !newPassword || !confirmNewPassword) return;
+    if (newPassword !== confirmNewPassword) {
+      this.resetError = '两次输入的新密码不一致。';
+      return;
+    }
+    this.clearPasswordResetForm();
+    this.busy = true;
+    try {
+      await resetRegistrationPassword(target.id, administratorPassword, newPassword, this.request.token);
+      if (this.disposed) return;
+      this.resetTarget = null;
+      this.successMessage = `账号 ${target.userName} 的密码已重设，请使用新密码登录。`;
+    } catch (error) {
+      if (this.disposed || axios.isCancel(error)) return;
+      if (error.response && (error.response.status === 401 || error.response.status === 403)) {
+        this.resetTarget = null;
+        this.reportError(error);
+      } else {
+        this.resetError = error.code === 'ECONNABORTED'
+          ? '密码重设结果未确认，请核对后再重试。'
+          : registrationUserError(error, '密码重设失败，请检查填写内容后重试。');
+      }
+    } finally {
+      this.busy = false;
+    }
+  }
+
   /** 在当前全屏页面内显示待删除的人脸或指静脉。 */
   showDeleteFeature(binding: RegistrationBinding, method: 'face' | 'vein') {
     const user = this.selectedUser;
@@ -462,8 +550,8 @@ export default class TerminalRegister extends AbpBase {
   }
 
   /** 将屏幕键盘展开在点击的输入框下方，并确保该区域可见。 */
-  openRegistrationKeyboard(field: RegistrationField, event: MouseEvent) {
-    if (!this.authorized || this.busy || this.mode !== 'new' || this.registrationKeyboardField === field) return;
+  openRegistrationKeyboard(field: RegistrationField | ResetPasswordField, event: MouseEvent) {
+    if (!this.authorized || this.busy || (!this.resetTarget && this.mode !== 'new') || this.registrationKeyboardField === field) return;
     const input = event.currentTarget as HTMLInputElement;
     this.registrationKeyboardField = field;
     this.$nextTick(() => {
@@ -480,8 +568,10 @@ export default class TerminalRegister extends AbpBase {
 
   /** 仅修改当前字段，沿用原输入框的光标、选区和最大长度。 */
   typeRegistrationKey(key?: string) {
-    if (!this.authorized || this.busy || this.mode !== 'new') return;
-    const field = this.registrationFields.find(item => item.key === this.registrationKeyboardField);
+    if (!this.authorized || this.busy || (!this.resetTarget && this.mode !== 'new')) return;
+    const fields: ReadonlyArray<{ key: RegistrationField | ResetPasswordField; id: string }> =
+      this.resetTarget ? this.resetPasswordFields : this.registrationFields;
+    const field = fields.find(item => item.key === this.registrationKeyboardField);
     if (!field) return;
     const input = this.$el.querySelector<HTMLInputElement>('#' + field.id);
     if (!input) return;
@@ -668,6 +758,7 @@ export default class TerminalRegister extends AbpBase {
     this.newUser.password = '';
     this.newUser.confirmPassword = '';
     this.deletePassword = '';
+    this.clearPasswordResetForm();
     Util.abp.auth.clearToken();
     Util.abp.utils.deleteCookie(AppConsts.authorization.encrptedAuthTokenName, Util.abp.appPath);
     this.$store.state.session.user = null;

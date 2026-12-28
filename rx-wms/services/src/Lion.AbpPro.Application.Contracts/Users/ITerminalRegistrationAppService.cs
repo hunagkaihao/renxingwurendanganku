@@ -25,6 +25,9 @@ namespace Lion.AbpPro.Users
         /// <summary>验证当前管理员的密码后删除同一租户的指定账号。</summary>
         Task DeleteUserAsync(Guid userId, DeleteTerminalUserInput input);
 
+        /// <summary>验证当前管理员的密码后，为同一租户的目标人员重设登录密码。</summary>
+        Task ResetPasswordAsync(Guid userId, ResetTerminalUserPasswordInput input);
+
         /// <summary>为指定人员录入特征，设备确认成功后启用登录绑定；失败保留停用的编号。</summary>
         Task<UserBiometricBindingDto> EnrollAsync(Guid userId, EnrollUserBiometricInput input);
 

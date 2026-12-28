@@ -216,24 +216,7 @@ namespace Lion.AbpPro.Users
             EnsureAdmin();
             if (userId == Guid.Empty || userId == CurrentUser.Id)
                 throw new UserFriendlyException("请选择其他 WMS 人员，当前登录账号不能删除自己。");
-            if (string.IsNullOrEmpty(input?.Password))
-                throw new UserFriendlyException("请输入当前管理员的登录密码。");
-
-            // 单独提交密码校验，使错误密码的锁定计数不会被后续业务异常回滚。
-            SignInResult passwordResult;
-            using (var verification = _workManager.Begin(requiresNew: true, isTransactional: true))
-            {
-                var signInManager = LazyServiceProvider.LazyGetRequiredService<SignInManager<IdentityUser>>();
-                var administrator = await _userRepository.FindAsync(CurrentUser.Id.Value);
-                if (administrator == null || !administrator.IsActive || administrator.TenantId != CurrentTenant.Id ||
-                    !await signInManager.UserManager.IsInRoleAsync(administrator, "admin"))
-                    throw new AbpAuthorizationException("当前管理员会话已失效。");
-
-                passwordResult = await signInManager.CheckPasswordSignInAsync(administrator, input.Password, lockoutOnFailure: true);
-                await verification.CompleteAsync();
-            }
-            if (!passwordResult.Succeeded)
-                throw new UserFriendlyException(passwordResult.IsLockedOut ? "当前管理员账号已锁定。" : "管理员密码不正确或当前账号不允许登录。");
+            await VerifyAdministratorPasswordAsync(input?.Password);
 
             if (!await EnrollmentGate.WaitAsync(0))
                 throw new UserFriendlyException("已有人员录入或删除操作进行中，请稍后重试。");
@@ -259,6 +242,54 @@ namespace Lion.AbpPro.Users
             {
                 EnrollmentGate.Release();
             }
+        }
+
+        /// <inheritdoc />
+        [DisableAuditing]
+        [UnitOfWork(IsDisabled = true)]
+        public virtual async Task ResetPasswordAsync(Guid userId, ResetTerminalUserPasswordInput input)
+        {
+            EnsureAdmin();
+            if (userId == Guid.Empty)
+                throw new UserFriendlyException("请选择要重设密码的 WMS 人员。");
+            if (string.IsNullOrEmpty(input?.NewPassword))
+                throw new UserFriendlyException("请输入新密码。");
+
+            var userManager = await VerifyAdministratorPasswordAsync(input.AdministratorPassword);
+            using var work = _workManager.Begin(requiresNew: true, isTransactional: true);
+            var user = await _userRepository.FindAsync(userId);
+            if (user == null || user.IsDeleted || user.TenantId != CurrentTenant.Id)
+                throw new UserFriendlyException("请选择当前租户中的 WMS 人员。");
+
+            await _identityOptions.SetAsync();
+            var resetToken = await userManager.GeneratePasswordResetTokenAsync(user);
+            var result = await userManager.ResetPasswordAsync(user, resetToken, input.NewPassword);
+            if (!result.Succeeded)
+                throw new UserFriendlyException(result.Errors.FirstOrDefault()?.Description ?? "密码重设失败，请检查 WMS 密码规则。");
+            await work.CompleteAsync();
+        }
+
+        /// <summary>核对真实管理员身份并单独保存登录失败计数，避免后续业务异常回滚锁定记录。</summary>
+        private async Task<UserManager<IdentityUser>> VerifyAdministratorPasswordAsync(string password)
+        {
+            if (string.IsNullOrEmpty(password))
+                throw new UserFriendlyException("请输入当前管理员的登录密码。");
+
+            var signInManager = LazyServiceProvider.LazyGetRequiredService<SignInManager<IdentityUser>>();
+            SignInResult result;
+            using (var verification = _workManager.Begin(requiresNew: true, isTransactional: true))
+            {
+                var administrator = await _userRepository.FindAsync(CurrentUser.Id.Value);
+                if (administrator == null || administrator.IsDeleted || !administrator.IsActive || administrator.TenantId != CurrentTenant.Id ||
+                    !await signInManager.UserManager.IsInRoleAsync(administrator, "admin"))
+                    throw new AbpAuthorizationException("当前管理员会话已失效。");
+
+                result = await signInManager.CheckPasswordSignInAsync(administrator, password, lockoutOnFailure: true);
+                await verification.CompleteAsync();
+            }
+            if (!result.Succeeded)
+                throw new UserFriendlyException(result.IsLockedOut ? "当前管理员账号已锁定。" : "管理员密码不正确或当前账号不允许登录。");
+            return signInManager.UserManager;
         }
 
         /// <inheritdoc />

@@ -101,6 +101,13 @@ export async function deleteRegistrationUser(userId: string, password: string, c
         { password }, requestConfig(cancelToken));
 }
 
+/** 使用管理员凭证为已选人员重设 WMS 密码。 */
+export async function resetRegistrationPassword(userId: string, administratorPassword: string, newPassword: string,
+    cancelToken: CancelToken): Promise<void> {
+    await Ajax.post('/api/terminal-registration/users/' + encodeURIComponent(userId) + '/reset-password',
+        { administratorPassword, newPassword }, requestConfig(cancelToken));
+}
+
 /** 读取账号当前的绑定及停用预留记录，供管理员核对录入结果。 */
 export async function registrationBindings(userId: string, cancelToken: CancelToken): Promise<RegistrationBinding[]> {
     const result = await Ajax.get('/api/Users/' + encodeURIComponent(userId) + '/biometric-bindings',
@@ -141,8 +148,8 @@ export function registrationError(error: any): string {
     return error && error.message ? error.message : '操作未完成，请检查服务连接。';
 }
 
-/** 将新增人员时 Identity 返回的英文校验说明转为中文，兼容旧后端合并返回多项密码规则。 */
-export function registrationUserError(error: any): string {
+/** 将 Identity 返回的账号或密码校验说明转为中文，兼容多项合并返回的规则。 */
+export function registrationUserError(error: any, fallback?: string): string {
     const message = registrationError(error);
     const translations: Array<{ pattern: RegExp; text: string }> = [
         { pattern: /Passwords must have at least one non[ -]alphanumeric character\.?/gi, text: '密码必须至少包含一个特殊字符。' },
@@ -172,6 +179,6 @@ export function registrationUserError(error: any): string {
     remaining = remaining.replace(/^[\s.,;，。；]+|[\s.,;，。；]+$/g, '');
     // 保留服务端已有的中文业务提示；未知英文错误使用中文提示，不向用户展示英文异常。
     if (remaining) messages.push(/[\u4e00-\u9fff]/.test(remaining)
-        ? remaining : '新增人员失败，请检查填写内容；如仍无法创建，请联系管理员查看服务日志。');
-    return messages.join('') || '新增人员失败，请检查填写内容后重试。';
+        ? remaining : (fallback || '新增人员失败，请检查填写内容；如仍无法创建，请联系管理员查看服务日志。'));
+    return messages.join('') || fallback || '新增人员失败，请检查填写内容后重试。';
 }

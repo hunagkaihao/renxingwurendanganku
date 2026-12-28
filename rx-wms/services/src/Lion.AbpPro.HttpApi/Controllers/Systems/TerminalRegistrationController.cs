@@ -46,6 +46,12 @@ namespace Lion.AbpPro.Controllers.Systems
         public Task DeleteUserAsync(Guid userId, [FromBody] DeleteTerminalUserInput input)
             => _registration.DeleteUserAsync(userId, input);
 
+        /// <summary>确认当前管理员密码后，重设指定人员的 WMS 登录密码。</summary>
+        [HttpPost("users/{userId:guid}/reset-password")]
+        [DisableAuditing]
+        public Task ResetPasswordAsync(Guid userId, [FromBody] ResetTerminalUserPasswordInput input)
+            => _registration.ResetPasswordAsync(userId, input);
+
         /// <summary>录入人脸或连续采集六次指静脉，成功后启用与所选账号的绑定。</summary>
         [HttpPost("users/{userId:guid}/enroll")]
         [RequestSizeLimit(7_000_000)]
