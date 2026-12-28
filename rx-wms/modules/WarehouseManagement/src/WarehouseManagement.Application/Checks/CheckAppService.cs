@@ -782,11 +782,24 @@ PagingCheckDetailInput input)
 
         }
 
-        [AllowAnonymous]
+        /// <summary>取消指定计划。逐库位盘点在当前库位完成后停止，其余计划沿用原取消流程。</summary>
+        [Authorize(WarehouseManagement.Permissions.WarehouseManagementPermissions.GoodsManagement.Create)]
+        [UnitOfWork(IsDisabled = true)]
         public virtual async Task DeleteAsync(IdIntInput input)
         {
-            await _checkManagement.DeleteByIdAsync(input.Id);
-            //await _stockTaskRepository.DeleteAsync(input.Id);
+            using var gate = AcquireInventoryLock();
+            using var uow = UnitOfWorkManager.Begin(requiresNew: true, isTransactional: true);
+            var check = await _checkRepository.FindByIdAsync(input.Id);
+            if (check?.CheckStatus == CheckStatus.Executing && check.StopGeneration != null)
+            {
+                check.CancellationRequested = true;
+                await _checkManagement.UpdateAsync(check, true);
+            }
+            else
+            {
+                await _checkManagement.DeleteByIdAsync(input.Id);
+            }
+            await uow.CompleteAsync();
         }
         public async Task UpdateRealAmountAsync(UpdateCheckDetailDto input)
         {

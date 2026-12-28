@@ -84,6 +84,13 @@ namespace WarehouseManagement.Checks.Aggregates
             get => this.GetProperty<string>(nameof(StopGeneration));
             set => this.SetProperty(nameof(StopGeneration), value);
         }
+        /// <summary>本计划已收到取消请求。当前库位结束后停止，属性随计划持久化。</summary>
+        [NotMapped]
+        public bool CancellationRequested
+        {
+            get => this.GetProperty<bool>(nameof(CancellationRequested));
+            set => this.SetProperty(nameof(CancellationRequested), value);
+        }
         /// <summary>月度计划按第 13、25 列左面的扫描进度回零；旧计划继续使用原回零规则。</summary>
         [NotMapped]
         public bool HomeAtMonthlyBoundaries

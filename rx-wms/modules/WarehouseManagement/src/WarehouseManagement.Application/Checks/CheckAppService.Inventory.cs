@@ -151,7 +151,7 @@ public partial class CheckAppService : IInventoryRuleAppService
             .OrderBy(stock => stock.Id).ToList();
         var current = stocks.FirstOrDefault(stock => stock.TaskStatus == TaskStatus.Executing);
         var pending = stocks.Where(stock => stock.TaskStatus == TaskStatus.WaitingExecute).ToList();
-        bool stopping = !rule.Enabled || check.StopGeneration != rule.StopGeneration;
+        bool stopping = check.CancellationRequested || !rule.Enabled || check.StopGeneration != rule.StopGeneration;
         if (current != null)
         {
             await ProcessCurrentInventoryCellAsync(check, current, pending, stopping, uow);

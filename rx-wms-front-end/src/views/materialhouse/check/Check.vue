@@ -169,7 +169,7 @@
             message.error("请先选择盘点计划")
             return
           }
-          let msg = t('确认取消盘点计划？');
+          const msg = t('确认取消盘点计划？执行中的盘点会在当前库位完成并回零后停止。');
           let id = selectedBoxIdRef.value
             createConfirm({
               iconType: 'warning',
@@ -177,7 +177,8 @@
               content: msg,
               onOk: async () => {
                 await Delete(id);
-                reload();
+                await reload();
+                await reloadDetail();
               },
           })
         }
