@@ -60,7 +60,7 @@
                   <p class="registration-selected">正在为 <strong>{{ selectedUser.name || selectedUser.userName }}</strong>（{{ selectedUser.userName }}）录入</p>
                   <div class="registration-account-actions">
                     <button type="button" class="sample-login-back" :disabled="busy" @click="showPasswordReset">忘记密码</button>
-                    <button type="button" class="registration-delete-user" :disabled="busy" @click="showDeleteUser">删除用户</button>
+                    <button type="button" class="sample-login-back registration-delete-user" :disabled="busy" @click="showDeleteUser">删除用户</button>
                   </div>
                 </div>
                 <div class="registration-bindings">
@@ -136,7 +136,7 @@
         <p v-if="deleteError" class="sample-login-error" role="alert">{{ deleteError }}</p>
       </form>
       <template slot="footer">
-        <button type="button" :disabled="busy" @click="cancelDeleteUser">取消</button>
+        <button type="button" class="sample-login-back" :disabled="busy" @click="cancelDeleteUser">取消</button>
         <button type="button" class="registration-delete-user" :disabled="busy || !deletePassword"
           @click="confirmDeleteUser">{{ busy ? '正在删除…' : '确认删除' }}</button>
       </template>
