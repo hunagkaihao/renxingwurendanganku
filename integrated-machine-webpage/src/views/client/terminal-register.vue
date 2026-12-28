@@ -1,5 +1,5 @@
 <template>
-  <div class="sample-login-page">
+  <div class="sample-login-page" @click="closeRegistrationKeyboard" @keydown.esc="closeRegistrationKeyboard">
     <header class="sample-login-header">
       <button type="button" class="sample-login-back" :disabled="busy" @click="back"><Icon type="ios-arrow-back" /> 退出注册</button>
       <span>人员注册 · 管理员操作</span>
@@ -24,16 +24,14 @@
           </div>
           <div class="sample-login-panel">
             <form v-if="mode === 'new'" @submit.prevent="createUser">
-              <label for="new-person-account">登录账号</label>
-              <input id="new-person-account" v-model="newUser.userName" required maxlength="256" autocomplete="off" :disabled="busy">
-              <label for="new-person-name">姓名</label>
-              <input id="new-person-name" v-model="newUser.name" required maxlength="64" :disabled="busy">
-              <label for="new-person-email">邮箱（选填）</label>
-              <input id="new-person-email" v-model="newUser.email" type="email" maxlength="256" placeholder="可不填写" :disabled="busy">
-              <label for="new-person-password">初始密码</label>
-              <input id="new-person-password" v-model="newUser.password" type="password" required autocomplete="new-password" :disabled="busy">
-              <label for="new-person-confirm">确认初始密码</label>
-              <input id="new-person-confirm" v-model="confirmPassword" type="password" required autocomplete="new-password" :disabled="busy">
+              <div v-for="field in registrationFields" :key="field.key">
+                <label :for="field.id">{{ field.label }}</label>
+                <input :id="field.id" v-model="newUser[field.key]" :type="field.type" :maxlength="field.maxLength"
+                  :autocomplete="field.autocomplete" required :disabled="busy"
+                  @click.stop="openRegistrationKeyboard(field.key, $event)">
+                <TerminalKeyboard v-if="registrationKeyboardField === field.key" :disabled="busy"
+                  @click.native.stop @type-key="typeRegistrationKey" />
+              </div>
               <fieldset class="registration-roles" :disabled="busy"><legend>分配角色（至少一个）</legend>
                 <label v-for="role in roles" :key="role.id"><input v-model="newUser.roleNames" type="checkbox" :value="role.name"> {{ roleLabel(role.name) }}</label>
                 <p v-if="!roles.length">没有可选角色，请检查角色配置和管理员权限。</p>
@@ -150,13 +148,18 @@ import AbpBase from '../../lib/abpbase';
 import Util from '../../lib/util';
 import AppConsts from '../../lib/appconst';
 import TerminalCameraPreview from './terminal-camera-preview.vue';
+import TerminalKeyboard from './terminal-keyboard.vue';
+import { typeTerminalKey } from '../../lib/terminal-keyboard';
 import { waitForEdgeFullscreenExit } from '../../lib/terminal-edge-fullscreen';
 import { RegistrationUser, RegistrationBinding, RegistrationProgress, isTerminalAdmin, checkRegistrationAccess, searchRegistrationUsers, registrationRoles,
   createRegistrationUser, deleteRegistrationUser, registrationBindings, deleteRegistrationFeature, enrollRegistrationUser, registrationError, registrationUserError,
   createRegistrationOperationId, registrationProgress } from '../../lib/terminal-registration';
 
+/** 新增人员表单中使用屏幕键盘的编辑字段。 */
+type RegistrationField = 'userName' | 'name' | 'password' | 'confirmPassword';
+
 /** 管理员专用人员注册页，复用 WMS 账号和绑定，所有设备操作均经 WMS 授权后执行。 */
-@Component({ components: { TerminalCameraPreview } })
+@Component({ components: { TerminalCameraPreview, TerminalKeyboard } })
 export default class TerminalRegister extends AbpBase {
   /** 服务端已确认管理员权限后才显示人员及设备操作。 */
   authorized: boolean = false;
@@ -191,9 +194,16 @@ export default class TerminalRegister extends AbpBase {
   /** 新人员可分配的现有角色。 */
   roles: any[] = [];
   /** 新账号资料只保存在当前页面，创建成功或离开时清除密码。 */
-  newUser = { userName: '', name: '', email: '', password: '', roleNames: [] as string[] };
-  /** 初始密码二次确认值。 */
-  confirmPassword: string = '';
+  newUser = { userName: '', name: '', password: '', confirmPassword: '', roleNames: [] as string[] };
+  /** 可输入字段的标签、输入类型与长度约束。 */
+  readonly registrationFields = [
+    { key: 'userName', id: 'new-person-account', label: '登录账号', type: 'text', maxLength: 256, autocomplete: 'off' },
+    { key: 'name', id: 'new-person-name', label: '姓名', type: 'text', maxLength: 64, autocomplete: 'off' },
+    { key: 'password', id: 'new-person-password', label: '初始密码', type: 'password', autocomplete: 'new-password' },
+    { key: 'confirmPassword', id: 'new-person-confirm', label: '确认初始密码', type: 'password', autocomplete: 'new-password' }
+  ] as const;
+  /** 当前屏幕键盘绑定的新增人员字段，空字符串表示关闭。 */
+  registrationKeyboardField: RegistrationField | '' = '';
   /** 当前录入方式：face 或 vein。 */
   method: string = 'face';
   /** 最近一次操作失败原因。 */
@@ -281,6 +291,7 @@ export default class TerminalRegister extends AbpBase {
   /** 从新增模式返回已有人员时重新打开完整列表，不继承上一次输入的筛选条件。 */
   async showExisting() {
     if (this.busy || this.mode === 'existing') return;
+    this.closeRegistrationKeyboard();
     this.mode = 'existing';
     this.personQuery = '';
     this.filter = '';
@@ -450,20 +461,52 @@ export default class TerminalRegister extends AbpBase {
     finally { this.busy = false; }
   }
 
+  /** 将屏幕键盘展开在点击的输入框下方，并确保该区域可见。 */
+  openRegistrationKeyboard(field: RegistrationField, event: MouseEvent) {
+    if (!this.authorized || this.busy || this.mode !== 'new' || this.registrationKeyboardField === field) return;
+    const input = event.currentTarget as HTMLInputElement;
+    this.registrationKeyboardField = field;
+    this.$nextTick(() => {
+      if (this.registrationKeyboardField === field && input.parentElement) {
+        input.parentElement.scrollIntoView({ block: 'nearest' });
+      }
+    });
+  }
+
+  /** 点击表单其他区域、取消输入或提交时收起键盘。 */
+  closeRegistrationKeyboard() {
+    this.registrationKeyboardField = '';
+  }
+
+  /** 仅修改当前字段，沿用原输入框的光标、选区和最大长度。 */
+  typeRegistrationKey(key?: string) {
+    if (!this.authorized || this.busy || this.mode !== 'new') return;
+    const field = this.registrationFields.find(item => item.key === this.registrationKeyboardField);
+    if (!field) return;
+    const input = this.$el.querySelector<HTMLInputElement>('#' + field.id);
+    if (!input) return;
+    const selected = (input.selectionEnd || 0) - (input.selectionStart || 0);
+    if (key && input.maxLength >= 0 && input.value.length - selected + key.length > input.maxLength) return;
+    typeTerminalKey(input, key);
+  }
+
   /** 创建成功后直接选中新账号进入录入；设备录入失败不会重复创建账号。 */
   async createUser() {
     if (!this.authorized || this.busy) return;
+    this.closeRegistrationKeyboard();
     this.errorMessage = '';
     if (!this.newUser.userName.trim() || !this.newUser.name.trim() || !this.newUser.password) {
       this.errorMessage = '请完整填写账号、姓名和初始密码。'; return;
     }
-    if (this.newUser.password !== this.confirmPassword) { this.errorMessage = '两次输入的初始密码不一致。'; return; }
+    if (this.newUser.password !== this.newUser.confirmPassword) { this.errorMessage = '两次输入的初始密码不一致。'; return; }
     if (!this.newUser.roleNames.length) { this.errorMessage = '请至少分配一个角色。'; return; }
     this.busy = true;
     this.successMessage = '';
     try {
-      const user = await createRegistrationUser({ ...this.newUser, userName: this.newUser.userName.trim(),
-        name: this.newUser.name.trim(), email: this.newUser.email.trim() || null, isActive: true }, this.request.token);
+      const user = await createRegistrationUser({
+        userName: this.newUser.userName.trim(), name: this.newUser.name.trim(),
+        password: this.newUser.password, roleNames: this.newUser.roleNames, isActive: true
+      }, this.request.token);
       if (this.disposed) return;
       this.users = [user];
       this.selectedUserId = user.id;
@@ -473,8 +516,7 @@ export default class TerminalRegister extends AbpBase {
       this.mode = 'existing';
       this.pageIndex = 1;
       this.totalCount = 1;
-      this.newUser = { userName: '', name: '', email: '', password: '', roleNames: [] };
-      this.confirmPassword = '';
+      this.newUser = { userName: '', name: '', password: '', confirmPassword: '', roleNames: [] };
       this.successMessage = 'WMS 账号创建成功，请继续录入人脸或指静脉。';
     } catch (error) { this.reportError(error, registrationUserError); }
     finally { this.busy = false; }
@@ -624,7 +666,7 @@ export default class TerminalRegister extends AbpBase {
     this.stopProgress();
     this.request.cancel('registration page closed');
     this.newUser.password = '';
-    this.confirmPassword = '';
+    this.newUser.confirmPassword = '';
     this.deletePassword = '';
     Util.abp.auth.clearToken();
     Util.abp.utils.deleteCookie(AppConsts.authorization.encrptedAuthTokenName, Util.abp.appPath);
