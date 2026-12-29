@@ -41,7 +41,7 @@
             <select v-model="minute"><option v-for="value in minutes" :key="value" :value="value">{{ value }} 分</option></select>
           </label>
         </div>
-        <p class="rule-hint">按北京时间执行。所选日期超过当月天数时，于当月最后一天执行。</p>
+        <p class="rule-hint">按北京时间执行。所选日期超过当月天数时，于当月最后一天执行。修改日期、时间或盘点列并保存后，本月可按新规则再自动盘点。</p>
       </fieldset>
 
       <fieldset :disabled="saving">

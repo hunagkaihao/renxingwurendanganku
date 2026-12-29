@@ -37,6 +37,9 @@ public partial class CheckAppService : IInventoryRuleAppService
     {
         /// <summary>每次由开启切换为关闭时更新。</summary>
         public string StopGeneration { get; set; } = "initial";
+
+        /// <summary>日期、时间或盘点列改变时递增。零代表升级前的规则和月度计划编号。</summary>
+        public long ScheduleRevision { get; set; }
     }
 
     /// <summary>读取已保存的规则与可选物理列，仅供管理员使用。</summary>
@@ -65,6 +68,9 @@ public partial class CheckAppService : IInventoryRuleAppService
 
         if (rule.Enabled && !input.Enabled)
             rule.StopGeneration = Guid.NewGuid().ToString("N");
+        if (rule.DayOfMonth != input.DayOfMonth || rule.TimeOfDay != input.TimeOfDay ||
+            !columns.SequenceEqual(rule.Columns.Distinct().OrderBy(column => column)))
+            rule.ScheduleRevision = checked(rule.ScheduleRevision + 1);
         rule.Enabled = input.Enabled;
         rule.DayOfMonth = input.DayOfMonth;
         rule.TimeOfDay = input.TimeOfDay;
@@ -72,8 +78,9 @@ public partial class CheckAppService : IInventoryRuleAppService
         await LazyServiceProvider.LazyGetRequiredService<ISettingManager>()
             .SetGlobalAsync(WarehouseManagementSettings.InventoryRule, JsonSerializer.Serialize(rule));
         await uow.CompleteAsync();
-        InventoryJobLog.Information("盘点规则已保存 | 操作人={UserName} 开启={Enabled} 每月日期={DayOfMonth} 时间={TimeOfDay} 列={Columns}",
-            _currentUser?.UserName, rule.Enabled, rule.DayOfMonth, rule.TimeOfDay, columns.Length == 0 ? "全部" : string.Join(",", columns));
+        InventoryJobLog.Information("盘点规则已保存 | 操作人={UserName} 开启={Enabled} 每月日期={DayOfMonth} 时间={TimeOfDay} 列={Columns} 规则版本={Revision}",
+            _currentUser?.UserName, rule.Enabled, rule.DayOfMonth, rule.TimeOfDay, columns.Length == 0 ? "全部" : string.Join(",", columns),
+            rule.ScheduleRevision);
         return new InventoryRuleViewDto
         {
             Enabled = rule.Enabled, DayOfMonth = rule.DayOfMonth, TimeOfDay = rule.TimeOfDay,
@@ -338,7 +345,7 @@ public partial class CheckAppService : IInventoryRuleAppService
                 stock.PlanId, stock.Id, code, stock.EndCellCode, returnHomeAfterScan);
     }
 
-    /// <summary>同一月份仅创建一个计划，已完成或已关停的计划也占用该月的执行机会。</summary>
+    /// <summary>每月每版规则只自动创建一次，历史版本的计划不阻塞新规则。</summary>
     private async Task ScheduleMonthlyInventoryAsync(InventoryRule rule, IUnitOfWork uow)
     {
         var now = new DateTimeOffset(Clock.Now).ToOffset(TimeSpan.FromHours(8));
@@ -353,6 +360,8 @@ public partial class CheckAppService : IInventoryRuleAppService
         }
 
         string code = "MONTHLY-" + now.ToString("yyyyMM", CultureInfo.InvariantCulture);
+        if (rule.ScheduleRevision > 0)
+            code += "-R" + rule.ScheduleRevision.ToString(CultureInfo.InvariantCulture);
         using (dataFilter.Disable<ISoftDelete>())
         {
             if (await _checkRepository.FindByCheckCodeAsync(code, includeDetails: false) != null)
