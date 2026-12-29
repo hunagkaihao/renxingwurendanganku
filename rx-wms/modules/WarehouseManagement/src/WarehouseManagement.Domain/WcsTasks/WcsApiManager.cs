@@ -283,8 +283,8 @@ namespace WarehouseManagement.WcsTasks
             return lastResponse;
         }
 
-        /// <summary>为已完成的盘点扫描下发或查询回零，只接受 WCS 确认的正常完成状态。</summary>
-        /// <param name="scanOrderCode">未随扫描回零的盘点订单号。</param>
+        /// <summary>为已结束的盘点订单下发或查询回零，直到 WCS 确认回零正常完成。</summary>
+        /// <param name="scanOrderCode">需要回零的单库位盘点订单号。</param>
         public async Task<bool> EnsureInventoryHomeAsync(string scanOrderCode)
         {
             if (WCSSimulation)

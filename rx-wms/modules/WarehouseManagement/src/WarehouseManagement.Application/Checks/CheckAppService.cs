@@ -782,7 +782,7 @@ PagingCheckDetailInput input)
 
         }
 
-        /// <summary>取消指定计划。逐库位盘点在当前库位完成后停止，其余计划沿用原取消流程。</summary>
+        /// <summary>取消指定计划。当前逐库位订单须由 WCS 确认结束，后台确认回零后释放库位。</summary>
         [Authorize(WarehouseManagement.Permissions.WarehouseManagementPermissions.GoodsManagement.Create)]
         [UnitOfWork(IsDisabled = true)]
         public virtual async Task DeleteAsync(IdIntInput input)
@@ -792,6 +792,14 @@ PagingCheckDetailInput input)
             var check = await _checkRepository.FindByIdAsync(input.Id);
             if (check?.CheckStatus == CheckStatus.Executing && check.StopGeneration != null)
             {
+                if (!check.CancellationRequested)
+                {
+                    var current = (await _stockTaskManager.GetCheckList(check.Id))
+                        .FirstOrDefault(stock => stock.TaskStatus == TaskStatus.Executing);
+                    if (current != null && !IsInventoryOrderEnded(await GetInventoryOrderStatusAsync(current)))
+                        throw new UserFriendlyException($"请先在 WCS 结束或取消盘点订单 {InventoryCellOrderCode(current.Id)}，再取消 WMS 盘点计划");
+                }
+
                 check.CancellationRequested = true;
                 await _checkManagement.UpdateAsync(check, true);
             }

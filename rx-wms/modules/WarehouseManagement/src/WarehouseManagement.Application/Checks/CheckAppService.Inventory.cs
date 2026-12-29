@@ -20,6 +20,7 @@ using WarehouseManagement.Checks.Dto;
 using WarehouseManagement.Settings;
 using WarehouseManagement.StockTasks;
 using WarehouseManagement.StockTasks.Aggregates;
+using WarehouseManagement.WcsTasks;
 using WarehouseManagement.WcsTasks.Dto;
 using Check = WarehouseManagement.Checks.Aggregates.Check;
 using TaskStatus = WarehouseManagement.StockTasks.TaskStatus;
@@ -196,6 +197,23 @@ public partial class CheckAppService : IInventoryRuleAppService
     {
         string orderCode = InventoryCellOrderCode(current.Id);
         bool? returnHomeAfterScan = GetInventoryScanHomeFlag(check, current, pending);
+        WcsTaskStatus? cancellationStatus = check.CancellationRequested
+            ? await GetInventoryOrderStatusAsync(current)
+            : null;
+        if (check.CancellationRequested && !IsInventoryOrderEnded(cancellationStatus))
+        {
+            await uow.CompleteAsync();
+            return;
+        }
+
+        if (cancellationStatus is WcsTaskStatus.Canceled or WcsTaskStatus.ForceCompleted)
+        {
+            if (await _wcsApiManager.EnsureInventoryHomeAsync(orderCode))
+                await FinishInventoryAsync(check, pending.Append(current).ToList());
+            await uow.CompleteAsync();
+            return;
+        }
+
         var response = await _wcsApiManager.CheckOrderResult(new CheckOrderResultDto
         {
             QueryCode = orderCode,
@@ -209,7 +227,7 @@ public partial class CheckAppService : IInventoryRuleAppService
         if (actual != null)
         {
             var result = CompareCheckResult(current.MaterialBoxBarcode, actual);
-            if (result.CanComplete && (_wcsApiManager.WCSSimulation ||
+            if (result.CanComplete && (cancellationStatus == WcsTaskStatus.Completed || _wcsApiManager.WCSSimulation ||
                 (await _wcsApiManager.State(new StockOrderCreateDto { OrderCode = orderCode }))?.Status ==
                     WcsTasks.WcsTaskStatus.Completed))
             {
@@ -227,13 +245,37 @@ public partial class CheckAppService : IInventoryRuleAppService
                     check.LastUnhomedScanOrderCode = needsHome && !stopping ? orderCode : null;
                     await _checkManagement.UpdateAsync(check, true);
                 }
+
+                await uow.CompleteAsync();
+                return;
             }
         }
+
+        // 正常结束的 WCS 订单也可能没有可归档的扫描结果。取消时仅释放库位，不登记盘点结论。
+        if (cancellationStatus == WcsTaskStatus.Completed &&
+            (returnHomeAfterScan != false || await _wcsApiManager.EnsureInventoryHomeAsync(orderCode)))
+            await FinishInventoryAsync(check, pending.Append(current).ToList());
+
         await uow.CompleteAsync();
 
         if (actual == null && !stopping && string.IsNullOrEmpty(current.TaskRemark))
             await DispatchInventoryCellAsync(current, returnHomeAfterScan);
     }
+
+    /// <summary>查询当前库位对应订单的状态，仅采信同一订单号的 WCS 回复。</summary>
+    private async Task<WcsTaskStatus?> GetInventoryOrderStatusAsync(StockTask stock)
+    {
+        if (_wcsApiManager.WCSSimulation)
+            return WcsTaskStatus.Completed;
+
+        string orderCode = InventoryCellOrderCode(stock.Id);
+        var state = await _wcsApiManager.State(new StockOrderCreateDto { OrderCode = orderCode });
+        return state?.OrderCode == orderCode ? state.Status : null;
+    }
+
+    /// <summary>判断 WCS 是否已经将该盘点订单置为终态。</summary>
+    private static bool IsInventoryOrderEnded(WcsTaskStatus? status) =>
+        status is WcsTaskStatus.Completed or WcsTaskStatus.Canceled or WcsTaskStatus.ForceCompleted;
 
     /// <summary>在第 13、25 列左面的最后一个计划库位扫描后回零；物理面号 1 为左面。</summary>
     private bool? GetInventoryScanHomeFlag(Check check, StockTask current, IEnumerable<StockTask> pending)
@@ -370,7 +412,7 @@ public partial class CheckAppService : IInventoryRuleAppService
 
         var history = (await _checkHisManager.GetHisAsync(check.CheckCode)).FirstOrDefault();
         history ??= await _checkHisManager.GetHisByIdAsync(await CreateCheckHis(check));
-        check.CheckStatus = pending.Count > 0 ? CheckStatus.Stopped : CheckStatus.Complete;
+        check.CheckStatus = check.CancellationRequested || pending.Count > 0 ? CheckStatus.Stopped : CheckStatus.Complete;
         check.FinishTime = DateTime.Now.ToString();
         check.IsDeleted = true;
         history.CheckStatus = check.CheckStatus.ToString();

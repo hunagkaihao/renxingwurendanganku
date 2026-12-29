@@ -169,7 +169,7 @@
             message.error("请先选择盘点计划")
             return
           }
-          const msg = t('确认取消盘点计划？执行中的盘点会在当前库位完成并回零后停止。');
+          const msg = t('确认取消盘点计划？如有当前库位订单，须先在 WCS 结束或取消该订单，确认回零后 WMS 释放库位。');
           let id = selectedBoxIdRef.value
             createConfirm({
               iconType: 'warning',

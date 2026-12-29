@@ -236,7 +236,7 @@ public class OrderManager : ISingletonDependency
         }
     }
 
-    /// <summary>为已完成且未回零的单库位扫描创建唯一的回零订单，重复请求返回已有订单。</summary>
+    /// <summary>为已取消、强制结束或正常完成但未回零的单库位扫描创建唯一的回零订单。</summary>
     /// <param name="scanOrderCode">WMS 下发的单库位盘点订单号。</param>
     public async Task<DispatchOrder> EnsureInventoryHomeAsync(string scanOrderCode)
     {
@@ -248,7 +248,8 @@ public class OrderManager : ISingletonDependency
         {
             var scan = await _orderRepository.FindAsync(order => order.OrderCode == scanOrderCode);
             if (scan == null || scan.OrderType != EnumDispatchOrderType.CheckDown ||
-                scan.State != EnumDispatchOrderState.Done || scan.LastCheckOrder != false ||
+                !(scan.State is EnumDispatchOrderState.Canceled or EnumDispatchOrderState.ForceDone ||
+                    scan.State == EnumDispatchOrderState.Done && scan.LastCheckOrder == false) ||
                 scan.StartNode != scan.EndNode)
                 throw new UserFriendlyException($"扫描订单 {scanOrderCode} 尚未完成或无需补回零");
 
