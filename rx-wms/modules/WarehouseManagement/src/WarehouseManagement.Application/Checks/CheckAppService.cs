@@ -792,16 +792,27 @@ PagingCheckDetailInput input)
             var check = await _checkRepository.FindByIdAsync(input.Id);
             if (check?.CheckStatus == CheckStatus.Executing && check.StopGeneration != null)
             {
-                if (!check.CancellationRequested)
-                {
-                    var current = (await _stockTaskManager.GetCheckList(check.Id))
-                        .FirstOrDefault(stock => stock.TaskStatus == TaskStatus.Executing);
-                    if (current != null && !IsInventoryOrderEnded(await GetInventoryOrderStatusAsync(current)))
-                        throw new UserFriendlyException($"请先在 WCS 结束或取消盘点订单 {InventoryCellOrderCode(current.Id)}，再取消 WMS 盘点计划");
-                }
+                var stocks = await _stockTaskManager.GetCheckList(check.Id);
+                var current = stocks.FirstOrDefault(stock => stock.TaskStatus == TaskStatus.Executing);
+                var status = current == null ? null : await GetInventoryOrderStatusAsync(current);
+                if (current != null && !IsInventoryOrderEnded(status))
+                    throw new UserFriendlyException($"请先在 WCS 结束或取消盘点订单 {InventoryCellOrderCode(current.Id)}，再取消 WMS 盘点计划");
 
-                check.CancellationRequested = true;
-                await _checkManagement.UpdateAsync(check, true);
+                if (check.CancellationRequested)
+                {
+                    // 只有再次确认取消才允许重试中断的回零，后台轮询只查原订单或最新回零订单。
+                    var scanToHome = current == null ? check.LastUnhomedScanOrderCode : null;
+                    if (current != null && (status is WcsTaskStatus.Canceled or WcsTaskStatus.ForceCompleted ||
+                        GetInventoryScanHomeFlag(check, current, stocks.Where(stock => stock.TaskStatus == TaskStatus.WaitingExecute)) == false))
+                        scanToHome = InventoryCellOrderCode(current.Id);
+                    if (scanToHome != null)
+                        await _wcsApiManager.EnsureInventoryHomeAsync(scanToHome, retryInterrupted: true);
+                }
+                else
+                {
+                    check.CancellationRequested = true;
+                    await _checkManagement.UpdateAsync(check, true);
+                }
             }
             else
             {

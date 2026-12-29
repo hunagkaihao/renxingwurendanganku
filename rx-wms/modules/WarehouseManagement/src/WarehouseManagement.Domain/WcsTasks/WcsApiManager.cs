@@ -285,7 +285,8 @@ namespace WarehouseManagement.WcsTasks
 
         /// <summary>为已结束的盘点订单下发或查询回零，直到 WCS 确认回零正常完成。</summary>
         /// <param name="scanOrderCode">需要回零的单库位盘点订单号。</param>
-        public async Task<bool> EnsureInventoryHomeAsync(string scanOrderCode)
+        /// <param name="retryInterrupted">操作员是否要求重试被取消或强制结束的回零。</param>
+        public async Task<bool> EnsureInventoryHomeAsync(string scanOrderCode, bool retryInterrupted = false)
         {
             if (WCSSimulation)
                 return true;
@@ -293,8 +294,15 @@ namespace WarehouseManagement.WcsTasks
                 return false;
 
             var result = await _httpClientFactory.PostAsync<object, ResultStatesDto>(
-                "TTWCS", $"{WCSServer}/wcs/dispatch/order/inventoryHome", new { scanOrderCode });
-            return result?.OrderCode == "HOME-" + scanOrderCode && result.Status == WcsTaskStatus.Completed;
+                "TTWCS", $"{WCSServer}/wcs/dispatch/order/inventoryHome", new { scanOrderCode, retryInterrupted });
+            if (result?.Status != WcsTaskStatus.Completed || string.IsNullOrEmpty(result.OrderCode))
+                return false;
+
+            string orderCode = "HOME-" + scanOrderCode;
+            string retryPrefix = orderCode + "-R";
+            return result.OrderCode == orderCode ||
+                result.OrderCode.StartsWith(retryPrefix, StringComparison.Ordinal) &&
+                int.TryParse(result.OrderCode.Substring(retryPrefix.Length), out var previousId) && previousId > 0;
         }
 
         /// <summary>

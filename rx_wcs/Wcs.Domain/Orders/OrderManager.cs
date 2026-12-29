@@ -236,15 +236,22 @@ public class OrderManager : ISingletonDependency
         }
     }
 
-    /// <summary>为已取消、强制结束或正常完成但未回零的单库位扫描创建唯一的回零订单。</summary>
+    /// <summary>为已结束的单库位扫描创建或查询回零订单，人工重试时保留原订单历史。</summary>
     /// <param name="scanOrderCode">WMS 下发的单库位盘点订单号。</param>
-    public async Task<DispatchOrder> EnsureInventoryHomeAsync(string scanOrderCode)
+    /// <param name="retryInterrupted">是否允许为没有正常结束的回零订单重新建单。</param>
+    public async Task<DispatchOrder> EnsureInventoryHomeAsync(string scanOrderCode, bool retryInterrupted = false)
     {
         string orderCode = "HOME-" + scanOrderCode;
         using var unit = _uowManager.Begin(requiresNew: true, isTransactional: true,
             isolationLevel: System.Data.IsolationLevel.Serializable);
-        var home = await _orderRepository.FindAsync(order => order.OrderCode == orderCode);
-        if (home == null)
+        string retryPrefix = orderCode + "-R";
+        var homes = await _orderRepository.GetListAsync(order => order.OrderCode == orderCode ||
+            order.OrderCode.StartsWith(retryPrefix));
+        var home = homes.OrderByDescending(order => order.Id).FirstOrDefault();
+        if (home != null && home.OrderType != EnumDispatchOrderType.InventoryHome)
+            throw new UserFriendlyException($"订单号 {home.OrderCode} 已被占用");
+
+        if (home == null || retryInterrupted && home.State is (EnumDispatchOrderState.Canceled or EnumDispatchOrderState.ForceDone))
         {
             var scan = await _orderRepository.FindAsync(order => order.OrderCode == scanOrderCode);
             if (scan == null || scan.OrderType != EnumDispatchOrderType.CheckDown ||
@@ -254,13 +261,10 @@ public class OrderManager : ISingletonDependency
                 throw new UserFriendlyException($"扫描订单 {scanOrderCode} 尚未完成或无需补回零");
 
             // 复用盘点流程的入口，调度时只生成此流程中的龙门回零工步。
-            home = new DispatchOrder(orderCode, EnumDispatchOrderType.InventoryHome, "15001", "15001", scan.Priority);
+            string nextCode = home == null ? orderCode : FormattableString.Invariant($"{retryPrefix}{home.Id}");
+            home = new DispatchOrder(nextCode, EnumDispatchOrderType.InventoryHome, "15001", "15001", scan.Priority);
             await _orderRepository.InsertAsync(home);
             await _orderBackUpHelper.SetOrderInfoInRedisAsync(new OrderInRedis(home));
-        }
-        else if (home.OrderType != EnumDispatchOrderType.InventoryHome)
-        {
-            throw new UserFriendlyException($"订单号 {orderCode} 已被占用");
         }
 
         await unit.CompleteAsync();
