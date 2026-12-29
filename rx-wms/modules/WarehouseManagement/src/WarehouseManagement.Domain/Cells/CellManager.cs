@@ -257,6 +257,15 @@ namespace WarehouseManagement.Cells
             await _cellRepository.UpdateAsync(cell);
             //Log.Warning($"库位:{cell.CellCode}的状态设置为Selected。方法名：{System.Reflection.MethodBase.GetCurrentMethod().Name}");
         }
+
+        /// <summary>在盘点入队事务中批量标记已核对可用的库位为选定，保留库存状态。</summary>
+        public async Task SetInventoryCellsSelectedAsync(List<Cell> cells)
+        {
+            foreach (var cell in cells)
+                cell.SetRunStatus(CellRunStatus.Selected.ToString());
+
+            await _cellRepository.UpdateManyAsync(cells);
+        }
         public async Task SetAsEnableAsync(int cellId)
         {
             var cell = await _cellRepository.FindByIdAsync(cellId);

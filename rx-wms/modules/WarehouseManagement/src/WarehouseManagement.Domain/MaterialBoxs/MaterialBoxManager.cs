@@ -107,6 +107,15 @@ namespace WarehouseManagement.MaterialBoxs
         {
             return await _materialBoxRepository.FindByCellIdAsync(cellId);
         }
+
+        /// <summary>一次读取盘点范围内的物料容器，沿用单库位查询按登记时间选取记录的规则。</summary>
+        public async Task<Dictionary<int, MaterialBox>> GetInventoryBoxesByCellAsync(int[] cellIds)
+        {
+            // 显式选择 LINQ 集合重载，避免新版编译器绑定到 EF Core 6 无法处理的 Span 重载。
+            var boxes = await _materialBoxRepository.GetListAsync(box => Enumerable.Contains(cellIds, box.CellId), includeDetails: false);
+            return boxes.OrderBy(box => box.CreationTime).ThenBy(box => box.Id).GroupBy(box => box.CellId)
+                .ToDictionary(group => group.Key, group => group.First());
+        }
         //标签是否被绑定
         public async Task<bool> CheckUsedBoxRfid(string rfidCode)
         {

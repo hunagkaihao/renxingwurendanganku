@@ -15,6 +15,7 @@ using Volo.Abp.SettingManagement;
 using Volo.Abp.Settings;
 using Volo.Abp.Uow;
 using WarehouseManagement.Cells;
+using WarehouseManagement.Checks.Aggregates;
 using WarehouseManagement.Checks.Dto;
 using WarehouseManagement.Settings;
 using WarehouseManagement.StockTasks;
@@ -413,8 +414,25 @@ public partial class CheckAppService : IInventoryRuleAppService
         if (ordered.Select(cell => cell.Code).Distinct(StringComparer.Ordinal).Count() != ordered.Count)
             throw new UserFriendlyException("盘点范围内存在重复物理库位，请核对库位资料");
 
-        foreach (var cell in ordered)
-            await ManageCreateCheckByCell(cell.Cell.Id, check.Id, cell.Cell.CellCode, TaskStatus.WaitingExecute);
+        var plannedCells = ordered.Select(entry => entry.Cell).ToList();
+        var boxes = await _materialBoxManager.GetInventoryBoxesByCellAsync(plannedCells.Select(cell => cell.Id).ToArray());
+        var tasks = plannedCells.Select(cell => new StockTask(TaskType.HpAnnualCheck, check.Id, "Check",
+            boxes.TryGetValue(cell.Id, out var box) ? box.MaterialBoxBarcode ?? string.Empty : string.Empty,
+            cell.Id, cell.Id, cell.CellCode, cell.CellCode)).ToList();
+        await _stockTaskManager.CreateQueuedCheckTasksAsync(tasks);
+        if (tasks.Any(task => task.Id <= 0))
+            throw new UserFriendlyException("盘点库位任务未取得编号，计划未能下达");
+
+        var details = tasks.Select((task, index) => new CheckDetail(check.Id)
+        {
+            ManageId = task.Id,
+            CellName = plannedCells[index].CellName,
+            StockBarcode = string.IsNullOrEmpty(task.MaterialBoxBarcode) ? null : task.MaterialBoxBarcode,
+            Account = string.IsNullOrEmpty(task.MaterialBoxBarcode) ? 0 : 1,
+            BoxBarcode = string.Empty
+        }).ToList();
+        await _checkDetailRepository.InsertManyAsync(details);
+        await _cellManager.SetInventoryCellsSelectedAsync(plannedCells);
 
         check.StopGeneration = stopGeneration;
         check.BatchNo = check.CheckCode;

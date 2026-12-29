@@ -1028,6 +1028,19 @@ namespace WarehouseManagement.StockTasks
         {
             return await _stockTaskRepository.InsertAsync(stockTask, true);
         }
+
+        /// <summary>核对整批盘点条码后批量写入任务，刷写一次以取得任务编号供明细引用。</summary>
+        public async Task CreateQueuedCheckTasksAsync(List<StockTask> tasks)
+        {
+            var barcodes = tasks.Select(task => task.MaterialBoxBarcode).Where(code => !string.IsNullOrEmpty(code)).ToArray();
+            if (barcodes.Distinct(StringComparer.OrdinalIgnoreCase).Count() != barcodes.Length ||
+                (barcodes.Length > 0 && (await _stockTaskRepository.GetListAsync(task =>
+                    Enumerable.Contains(barcodes, task.MaterialBoxBarcode) && task.TaskStatus != TaskStatus.Complete &&
+                    task.TaskStatus != TaskStatus.Cancel, includeDetails: false)).Count > 0))
+                throw new UserFriendlyException("盘点范围内存在重复物料条码或已有任务的物料");
+
+            await _stockTaskRepository.InsertManyAsync(tasks, autoSave: true);
+        }
         /// <summary>读取盘点任务，可按计划 ID 限定查询范围。</summary>
         public async Task<List<StockTask>> GetCheckList(int? planId = null)
         {
