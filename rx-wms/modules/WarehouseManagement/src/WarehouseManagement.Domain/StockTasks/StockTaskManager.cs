@@ -899,8 +899,9 @@ namespace WarehouseManagement.StockTasks
                 entity = await ApplyWcsStatusAsync(entity, status);
             await unitOfWork.CompleteAsync();
             if (entity.TaskStatus != previousStatus)
-                JobLog.Information("WCS 任务状态已更新 | 任务={TaskId} 条码={Barcode} 状态={PreviousStatus} → {CurrentStatus} WCS状态={WcsStatus}",
-                    stockTaskId, entity.MaterialBoxBarcode, previousStatus, entity.TaskStatus, status);
+                JobLog.Information("WCS 任务状态已更新 | 任务={TaskId} 类型={TaskType} 原操作人={UserName} 条码={Barcode} 起点={StartCell} 终点={EndCell} 状态={PreviousStatus} → {CurrentStatus} WCS状态={WcsStatus}",
+                    stockTaskId, entity.TaskTypeCode, entity.TaskOperator, entity.MaterialBoxBarcode, entity.StartCellCode,
+                    entity.EndCellCode, previousStatus, entity.TaskStatus, status);
             return entity;
         }
 

@@ -97,6 +97,13 @@ namespace WarehouseManagement.Checks
             };
 
             var check = await _checkManagement.CreateByAreaCodeAsync(entity);
+            string operatorName = _currentUser?.UserName;
+            CurrentUnitOfWork?.OnCompleted(() =>
+            {
+                InventoryJobLog.Information("手动盘点计划已创建 | 操作人={UserName} 计划={CheckCode} 计划ID={CheckId} 区域={AreaCode}",
+                    operatorName, check.CheckCode, check.Id, check.AreaCode);
+                return Task.CompletedTask;
+            });
             return  base.ObjectMapper.Map<Check, CheckDto>(check);
         }
 
@@ -790,13 +797,18 @@ PagingCheckDetailInput input)
             using var gate = AcquireInventoryLock();
             using var uow = UnitOfWorkManager.Begin(requiresNew: true, isTransactional: true);
             var check = await _checkRepository.FindByIdAsync(input.Id);
+            string retryScanOrder = null;
             if (check?.CheckStatus == CheckStatus.Executing && check.StopGeneration != null)
             {
                 var stocks = await _stockTaskManager.GetCheckList(check.Id);
                 var current = stocks.FirstOrDefault(stock => stock.TaskStatus == TaskStatus.Executing);
                 var status = current == null ? null : await GetInventoryOrderStatusAsync(current);
                 if (current != null && !IsInventoryOrderEnded(status))
+                {
+                    InventoryJobLog.Warning("盘点取消未受理 | 操作人={UserName} 计划={CheckCode} 订单={OrderCode} WCS状态={WcsStatus}",
+                        _currentUser?.UserName, check.CheckCode, InventoryCellOrderCode(current.Id), status);
                     throw new UserFriendlyException($"请先在 WCS 结束或取消盘点订单 {InventoryCellOrderCode(current.Id)}，再取消 WMS 盘点计划");
+                }
 
                 if (check.CancellationRequested)
                 {
@@ -806,7 +818,10 @@ PagingCheckDetailInput input)
                         GetInventoryScanHomeFlag(check, current, stocks.Where(stock => stock.TaskStatus == TaskStatus.WaitingExecute)) == false))
                         scanToHome = InventoryCellOrderCode(current.Id);
                     if (scanToHome != null)
+                    {
                         await _wcsApiManager.EnsureInventoryHomeAsync(scanToHome, retryInterrupted: true);
+                        retryScanOrder = scanToHome;
+                    }
                 }
                 else
                 {
@@ -819,6 +834,8 @@ PagingCheckDetailInput input)
                 await _checkManagement.DeleteByIdAsync(input.Id);
             }
             await uow.CompleteAsync();
+            InventoryJobLog.Information("盘点取消操作已受理 | 操作人={UserName} 计划={CheckCode} 计划ID={CheckId} 等待后台确认={PendingStop} 重新请求回零的扫描订单={ScanOrderCode}",
+                _currentUser?.UserName, check?.CheckCode, input.Id, check?.CancellationRequested == true, retryScanOrder);
         }
         public async Task UpdateRealAmountAsync(UpdateCheckDetailDto input)
         {

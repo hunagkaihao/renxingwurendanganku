@@ -7,7 +7,6 @@ using System.Threading.Tasks;
 using Lion.AbpPro.Extension.Customs.Dtos;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using Volo.Abp;
 using Volo.Abp.Authorization;
 using Volo.Abp.Data;
@@ -29,6 +28,9 @@ namespace WarehouseManagement.Checks;
 
 public partial class CheckAppService : IInventoryRuleAppService
 {
+    /// <summary>将盘点关键操作和状态变更写入 WMS 作业日志。</summary>
+    private static Serilog.ILogger InventoryJobLog => WarehouseJobLog.For<CheckAppService>();
+
     /// <summary>持久化的盘库规则，关停代次用于阻止快速重新开启后续跑旧任务。</summary>
     private sealed class InventoryRule : InventoryRuleDto
     {
@@ -69,6 +71,8 @@ public partial class CheckAppService : IInventoryRuleAppService
         await LazyServiceProvider.LazyGetRequiredService<ISettingManager>()
             .SetGlobalAsync(WarehouseManagementSettings.InventoryRule, JsonSerializer.Serialize(rule));
         await uow.CompleteAsync();
+        InventoryJobLog.Information("盘点规则已保存 | 操作人={UserName} 开启={Enabled} 每月日期={DayOfMonth} 时间={TimeOfDay} 列={Columns}",
+            _currentUser?.UserName, rule.Enabled, rule.DayOfMonth, rule.TimeOfDay, columns.Length == 0 ? "全部" : string.Join(",", columns));
         return new InventoryRuleViewDto
         {
             Enabled = rule.Enabled, DayOfMonth = rule.DayOfMonth, TimeOfDay = rule.TimeOfDay,
@@ -111,8 +115,10 @@ public partial class CheckAppService : IInventoryRuleAppService
             CheckType.AreaCodeAuto => check.AreaCode,
             _ => throw new UserFriendlyException($"盘点类型 {check.CheckType} 暂未实现自动下发")
         };
-        await QueueInventoryAsync(check, await _cellManager.GetCellsByAreaCode(area), rule.StopGeneration);
+        int queued = await QueueInventoryAsync(check, await _cellManager.GetCellsByAreaCode(area), rule.StopGeneration);
         await uow.CompleteAsync();
+        InventoryJobLog.Information("手动盘点计划已下达 | 操作人={UserName} 计划={CheckCode} 计划ID={CheckId} 区域={AreaCode} 库位数={CellCount}",
+            _currentUser?.UserName, check.CheckCode, check.Id, area, queued);
         return new CheckExecuteResultDto
         {
             Success = true,
@@ -142,7 +148,7 @@ public partial class CheckAppService : IInventoryRuleAppService
         if (check == null)
         {
             if (executing.Count == 0 && rule.Enabled && (_wcsApiManager.WCSSimulation || _wcsApiManager.WCSEnable))
-                await ScheduleMonthlyInventoryAsync(rule);
+                await ScheduleMonthlyInventoryAsync(rule, uow);
             await uow.CompleteAsync();
             return;
         }
@@ -171,7 +177,7 @@ public partial class CheckAppService : IInventoryRuleAppService
                 check.LastUnhomedScanOrderCode = null;
             }
 
-            await FinishInventoryAsync(check, pending);
+            await FinishInventoryAsync(check, pending, uow);
             await uow.CompleteAsync();
             return;
         }
@@ -209,7 +215,7 @@ public partial class CheckAppService : IInventoryRuleAppService
         if (cancellationStatus is WcsTaskStatus.Canceled or WcsTaskStatus.ForceCompleted)
         {
             if (await _wcsApiManager.EnsureInventoryHomeAsync(orderCode))
-                await FinishInventoryAsync(check, pending.Append(current).ToList());
+                await FinishInventoryAsync(check, pending.Append(current).ToList(), uow);
             await uow.CompleteAsync();
             return;
         }
@@ -247,6 +253,8 @@ public partial class CheckAppService : IInventoryRuleAppService
                 }
 
                 await uow.CompleteAsync();
+                InventoryJobLog.Information("盘点库位结果已归档 | 计划={CheckCode} 任务={TaskId} 订单={OrderCode} 库位={CellCode} 结果={Result} 说明={Remark}",
+                    check.CheckCode, current.Id, orderCode, current.EndCellCode, actual.Status, result.Remark);
                 return;
             }
         }
@@ -254,7 +262,7 @@ public partial class CheckAppService : IInventoryRuleAppService
         // 正常结束的 WCS 订单也可能没有可归档的扫描结果。取消时仅释放库位，不登记盘点结论。
         if (cancellationStatus == WcsTaskStatus.Completed &&
             (returnHomeAfterScan != false || await _wcsApiManager.EnsureInventoryHomeAsync(orderCode)))
-            await FinishInventoryAsync(check, pending.Append(current).ToList());
+            await FinishInventoryAsync(check, pending.Append(current).ToList(), uow);
 
         await uow.CompleteAsync();
 
@@ -316,14 +324,17 @@ public partial class CheckAppService : IInventoryRuleAppService
         }
         else
         {
-            Logger.LogWarning("WCS 未确认盘点库位 {CellCode}，订单 {OrderCode}：{Message}",
-                stock.EndCellCode, code, response?.Message);
+            InventoryJobLog.Warning("WCS 未确认盘点库位 | 计划ID={CheckId} 任务={TaskId} 订单={OrderCode} 库位={CellCode} 原因={Reason}",
+                stock.PlanId, stock.Id, code, stock.EndCellCode, response?.Message);
         }
         await uow.CompleteAsync();
+        if (response?.Success == true)
+            InventoryJobLog.Information("WCS 已受理盘点库位 | 计划ID={CheckId} 任务={TaskId} 订单={OrderCode} 库位={CellCode} 扫描后回零={ReturnHome}",
+                stock.PlanId, stock.Id, code, stock.EndCellCode, returnHomeAfterScan);
     }
 
     /// <summary>同一月份仅创建一个计划，已完成或已关停的计划也占用该月的执行机会。</summary>
-    private async Task ScheduleMonthlyInventoryAsync(InventoryRule rule)
+    private async Task ScheduleMonthlyInventoryAsync(InventoryRule rule, IUnitOfWork uow)
     {
         var now = new DateTimeOffset(Clock.Now).ToOffset(TimeSpan.FromHours(8));
         if (!IsInventoryDue(now, rule))
@@ -363,7 +374,13 @@ public partial class CheckAppService : IInventoryRuleAppService
             HomeAtMonthlyBoundaries = true,
             AccuracyFlag = 1
         });
-        await QueueInventoryAsync(check, cells, rule.StopGeneration);
+        int queued = await QueueInventoryAsync(check, cells, rule.StopGeneration);
+        uow.OnCompleted(() =>
+        {
+            InventoryJobLog.Information("月度盘点计划已自动下达 | 计划={CheckCode} 计划ID={CheckId} 区域={AreaCode} 库位数={CellCount}",
+                check.CheckCode, check.Id, check.AreaCode, queued);
+            return Task.CompletedTask;
+        });
     }
 
     /// <summary>北京时间到达当月计划日期和时刻后，当天可创建盘点计划。</summary>
@@ -374,8 +391,8 @@ public partial class CheckAppService : IInventoryRuleAppService
             now.TimeOfDay >= TimeSpan.ParseExact(rule.TimeOfDay, @"hh\:mm", CultureInfo.InvariantCulture);
     }
 
-    /// <summary>冻结选中库位的账面库存，按物理列、面、层、节、位建立待扫描明细。</summary>
-    private async Task QueueInventoryAsync(Check check, IEnumerable<Cell> cells, string stopGeneration)
+    /// <summary>建立待扫描明细并返回实际入队的库位数。</summary>
+    private async Task<int> QueueInventoryAsync(Check check, IEnumerable<Cell> cells, string stopGeneration)
     {
         var ordered = cells.Where(cell => cell.RunStatus != CellRunStatus.Disable).Select(cell =>
         {
@@ -400,10 +417,11 @@ public partial class CheckAppService : IInventoryRuleAppService
         check.BeginTime = DateTime.Now.ToString();
         check.CheckStatus = CheckStatus.Executing;
         await _checkManagement.UpdateAsync(check, true);
+        return ordered.Count;
     }
 
     /// <summary>取消未扫描库位并释放其运行锁，主计划和历史记录标记为停止或完成。</summary>
-    private async Task FinishInventoryAsync(Check check, List<StockTask> pending)
+    private async Task FinishInventoryAsync(Check check, List<StockTask> pending, IUnitOfWork uow)
     {
         foreach (var stock in pending)
             await _stockTaskManager.SetAsCancelAsync(stock.Id);
@@ -419,6 +437,12 @@ public partial class CheckAppService : IInventoryRuleAppService
         history.FinishTime = check.FinishTime;
         await _checkHisManager.UpdateAsync(history);
         await _checkManagement.UpdateAsync(check, true);
+        uow.OnCompleted(() =>
+        {
+            InventoryJobLog.Information("盘点计划已结案 | 计划={CheckCode} 计划ID={CheckId} 状态={Status} 取消库位数={CanceledCellCount}",
+                check.CheckCode, check.Id, check.CheckStatus, pending.Count);
+            return Task.CompletedTask;
+        });
     }
 
     /// <summary>读取全局规则。规则只在 WMS 保存，页面刷新或服务重启后继续生效。</summary>
