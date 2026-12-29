@@ -165,10 +165,9 @@ namespace Wcs.Jobs.JobCmds
                 if (_checkMessage.Error != null)
                     return new OpResultInDispatchSvc() { IsOK = false, Message = _checkMessage.Error };
 
-                if (ReferenceEquals(_checkMessage, _checkMsgQHelper.GetMessage()))
-                    return new OpResultInDispatchSvc() { IsOK = false, Message = "等待盘点结果" };
-                else
-                    return new OpResultInDispatchSvc() { IsOK = true, Message = null };
+                return _checkMessage.Completed
+                    ? new OpResultInDispatchSvc() { IsOK = true, Message = null }
+                    : new OpResultInDispatchSvc() { IsOK = false, Message = "等待盘点结果" };
 
                 // while(true)
                 // {

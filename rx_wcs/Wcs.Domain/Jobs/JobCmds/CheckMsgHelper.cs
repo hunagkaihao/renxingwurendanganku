@@ -16,6 +16,9 @@ public class CheckMessage
     /// <summary>盘点数据缺失时交给调度工步显示的原因。</summary>
     public volatile string Error;
 
+    /// <summary>PLC 已确认任务结束，且 WCS 已保存本次所有库位的扫描结果。</summary>
+    public volatile bool Completed;
+
     public CheckMessage((ushort Column, ushort Face, ushort Layer) rack, string orderCode, PlcInventorySnapshot baseline)
     {
         Rack = rack;

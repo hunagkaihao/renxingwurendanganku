@@ -471,9 +471,9 @@ public class OrderService : WcsAppService, IOrderService
         try
         {
             Check.NotNullOrEmpty(queryCode, nameof(queryCode));
-            var results = await _backupManager.GetChkResultsByQueryCodeInRedisAsync(queryCode).ConfigureAwait(false);
+            var results = await _orderManager.GetCheckResultsByQueryAsync(queryCode).ConfigureAwait(false);
             CheckOrderResultsDto ret = new CheckOrderResultsDto();
-            foreach (var r in results)
+            foreach (var r in results.OrderBy(result => result.Id))
             {
                 ret.cells.Add(new CheckOrderResultDto()
                 {
@@ -503,9 +503,9 @@ public class OrderService : WcsAppService, IOrderService
         try
         {
             Check.NotNullOrEmpty(orderCode, nameof(orderCode));
-            var results = await _backupManager.GetChkResltsByOrderCodeInRedisAsync(orderCode).ConfigureAwait(false);
+            var results = await _orderManager.GetCheckResultsByOrderAsync(orderCode).ConfigureAwait(false);
             CheckOrderResultsDto ret = new CheckOrderResultsDto();
-            foreach (var r in results)
+            foreach (var r in results.OrderBy(result => result.Id))
             {
                 ret.cells.Add(new CheckOrderResultDto()
                 {

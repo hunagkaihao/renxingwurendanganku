@@ -55,9 +55,19 @@ public class ChkBgJob : IHostedService, IDisposable
                 if (msg == null)
                     continue;
 
-                ProcessScan(msg);
-
-                _checkMsgQHelper.DequeueMessage();
+                try
+                {
+                    ProcessScan(msg);
+                }
+                catch (Exception error)
+                {
+                    msg.Error = $"读取或保存盘点结果失败：{error.Message}";
+                    _logger.LogError(error, "处理盘点订单 {OrderCode} 失败", msg.OrderCode);
+                }
+                finally
+                {
+                    _checkMsgQHelper.DequeueMessage();
+                }
             }
         });
         return Task.CompletedTask;
@@ -73,6 +83,7 @@ public class ChkBgJob : IHostedService, IDisposable
             if (_notifierManager.IsNotifierValChanged(WcsConsts.StopCheckOrderNotifierName) == true)
             {
                 _plcHelper.StopSimulatedCheck();
+                message.Error = "盘点结果采集已停止";
                 _logger.Info($"?????????????{message.OrderCode}????");
                 return;
             }
@@ -134,7 +145,16 @@ public class ChkBgJob : IHostedService, IDisposable
 
             if (taskDelta == 1)
             {
-                _logger.Info($"??PLC??????????????{message.OrderCode}????");
+                var results = _orderManager.GetCheckResultsByOrderAsync(message.OrderCode).GetAwaiter().GetResult();
+                if (results.Count == 0 || results.Any(result => string.IsNullOrWhiteSpace(result.PlateCode) || result.PlateCode == "waiting"))
+                {
+                    message.Error = $"PLC 已反馈盘点结束，但仍有库位未保存扫描结果（库位计数 {message.Baseline.CellCounter}→{snapshot.CellCounter}，任务计数 {message.Baseline.TaskCounter}→{snapshot.TaskCounter}）";
+                    _logger.LogError("盘点订单 {OrderCode}：{Reason}", message.OrderCode, message.Error);
+                    return;
+                }
+
+                message.Completed = true;
+                _logger.LogInformation("盘点订单 {OrderCode} 的 {Count} 条库位结果已保存，扫描完成", message.OrderCode, results.Count);
                 return;
             }
         }

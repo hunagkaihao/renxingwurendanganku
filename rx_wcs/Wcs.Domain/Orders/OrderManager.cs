@@ -381,7 +381,7 @@ public class OrderManager : ISingletonDependency
                 throw new Exception($"OrderCode为{orderCode}，CellCode为{cellCode}的盘点任务结果不止1个");
 
             results[0].PlateCode = plateCode;
-            await _chkRsltRepository.UpdateAsync(results[0]).ConfigureAwait(false);
+            await _chkRsltRepository.UpdateAsync(results[0], autoSave: true).ConfigureAwait(false);
 
             await _orderBackUpHelper.SetChkOrderRsltInRedisAsync(results[0]).ConfigureAwait(false);
 
@@ -393,6 +393,14 @@ public class OrderManager : ISingletonDependency
             return false;
         }
     }
+
+    /// <summary>按订单号查询已持久化的盘点结果，含尚未收到反馈的库位。</summary>
+    public Task<List<DispatchChkOrderRslt>> GetCheckResultsByOrderAsync(string orderCode) =>
+        _chkRsltRepository.GetListAsync(result => result.OrderCode == orderCode);
+
+    /// <summary>按批次查询码查询已持久化的盘点结果，供 WMS 轮询。</summary>
+    public Task<List<DispatchChkOrderRslt>> GetCheckResultsByQueryAsync(string queryCode) =>
+        _chkRsltRepository.GetListAsync(result => result.QueryCode == queryCode);
 
     /// <summary>
     /// 强制完成订单
