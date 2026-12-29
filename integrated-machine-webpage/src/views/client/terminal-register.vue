@@ -13,7 +13,7 @@
             <Icon type="md-contract" aria-hidden="true" /> 退出全屏
           </button>
         </div>
-        <p v-if="fullscreenNotice" class="sample-login-tip registration-fullscreen-notice" role="status">{{ fullscreenNotice }}</p>
+        <p v-if="fullscreenNotice" class="sample-login-tip registration-fullscreen-notice" role="alert">{{ fullscreenNotice }}</p>
         <h1>人员注册</h1>
         <p class="sample-login-description">选择已有人员或新增账号，再录入人脸、指静脉</p>
         <p v-if="!authorized && !errorMessage" role="status">正在验证管理员权限…</p>

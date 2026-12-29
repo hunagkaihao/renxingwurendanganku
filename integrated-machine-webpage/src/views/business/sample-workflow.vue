@@ -250,6 +250,7 @@ import Cookies from 'js-cookie';
 import AbpBase from '../../lib/abpbase';
 import Util from '../../lib/util';
 import AppConsts from '../../lib/appconst';
+import { handleSpeak } from '../../lib/speech';
 import SampleCabinets from './stockin/sample-cabinets.vue';
 import TerminalKeyboard from '../client/terminal-keyboard.vue';
 import { typeTerminalKey } from '../../lib/terminal-keyboard';
@@ -981,11 +982,12 @@ export default class SampleWorkflow extends AbpBase {
     if (this.direction === 'in' && !this.wmsOnly) this.checkDeposit();
     if (this.direction === 'out') this.loadInventory();
   }
-  /** 等待登录页卸载和业务表单绘制后聚焦条码，保留用户已选中的控件。 */
+  /** 业务页面绘制后播报进入提示，再按需聚焦条码。 */
   mounted() {
     this.$nextTick(() => {
       window.requestAnimationFrame(() => {
         if (!this.alive) return;
+        handleSpeak(this.direction === 'in' ? '已进入留样页面。' : '已进入取样页面。');
         const active = document.activeElement;
         if (active && active !== document.body && active !== document.documentElement) return;
 

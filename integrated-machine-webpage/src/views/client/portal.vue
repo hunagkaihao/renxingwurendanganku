@@ -71,8 +71,8 @@
 
     <footer class="portal-footer"><span>智慧无人库 · 自助操作台</span><span>请按页面指引操作</span></footer>
     <Modal v-model="statusModalShow" title="服务连接状态" :footer-hide="true">
-      <p>{{ wmsStatusPending ? '正在检查 WMS 服务…' : (serviceConnect ? 'WMS 服务已连接。' : 'WMS 服务暂时无法访问，请检查服务连接。') }}</p>
-      <p>{{ wcsStatusText }}</p>
+      <p :role="!wmsStatusPending && !serviceConnect ? 'alert' : 'status'">{{ wmsStatusPending ? '正在检查 WMS 服务…' : (serviceConnect ? 'WMS 服务已连接。' : 'WMS 服务暂时无法访问，请检查服务连接。') }}</p>
+      <p :role="!wcsStatusPending && wcsServiceStatus === 'Unavailable' ? 'alert' : 'status'">{{ wcsStatusText }}</p>
       <p style="margin-top:12px">设备运行状态请以业务任务反馈及现场状态为准。</p>
       <Button style="margin-top:16px" :loading="wmsStatusPending || wcsStatusPending" @click="refreshServiceStatus">重新检查</Button>
     </Modal>

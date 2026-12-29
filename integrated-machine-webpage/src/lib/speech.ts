@@ -1,26 +1,23 @@
-const msg = new SpeechSynthesisUtterance();
+/** 使用浏览器语音合成播报中文。设备使用系统当前的声音输出。 */
+export function handleSpeak(text: string, rate = 1): void {
+  if (typeof window === 'undefined' || !window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
 
+  try {
+    const utterance = new window.SpeechSynthesisUtterance(text);
+    utterance.lang = 'zh-CN';
+    utterance.rate = rate;
+    const localVoice = window.speechSynthesis.getVoices()
+      .find(voice => voice.localService && voice.lang.toLowerCase().replace('_', '-') === 'zh-cn');
+    if (localVoice) utterance.voice = localVoice;
 
-// 语音播报的函数
-// text – 要合成的文字内容，字符串。
-// lang – 使用的语言，字符串， 例如："zh-cn"
-// voiceURI – 指定希望使用的声音和服务，字符串。
-// volume – 声音的音量，区间范围是0到1，默认是1。
-// rate – 语速，数值，默认值是1，范围是0.1到10，表示语速的倍数，例如2表示正常语速的两倍。
-// pitch – 表示说话的音高，数值，范围从0（最小）到2（最大）。默认值为1。
-export function handleSpeak(text, rate) {
-  msg.text = text; // 语音播报文字内容
-  msg.lang = "zh-CN"; // 使用的语言:中文
-  msg.volume = 1; // 声音音量：1
-  msg.rate = 1; // 语速：1
-  msg.pitch = 1; // 音高：1
-  window.speechSynthesis.speak(msg); // 播放
+    window.speechSynthesis.speak(utterance);
+  } catch (error) {
+    // 语音服务暂不可用时，页面仍可正常办理留样和取样。
+    console.warn('终端语音播报不可用', error);
+  }
 }
 
-
-// 语音停止
-export function handleStop() {
-  //msg.text = e;
-  msg.lang = "zh-CN";
-  window.speechSynthesis.cancel();
+/** 停止浏览器当前的语音播报。 */
+export function handleStop(): void {
+  if (typeof window !== 'undefined' && window.speechSynthesis) window.speechSynthesis.cancel();
 }

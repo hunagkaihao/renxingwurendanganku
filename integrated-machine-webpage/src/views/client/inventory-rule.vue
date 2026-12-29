@@ -12,8 +12,8 @@
         </button>
       </div>
       <p v-if="loading || notice" class="rule-status" role="status">{{ loading ? '正在读取盘库规则…' : notice }}</p>
-      <div v-if="error" class="rule-error" role="alert">
-        {{ error }}
+      <div v-if="error" class="rule-error">
+        <span role="alert">{{ error }}</span>
         <button v-if="!rule" type="button" @click="load">重新读取</button>
       </div>
     </header>
