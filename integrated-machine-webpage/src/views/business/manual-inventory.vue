@@ -279,32 +279,39 @@ export default class ManualInventory extends AbpBase {
 </script>
 
 <style scoped>
-.manual-inventory { height: 100vh; overflow-y: auto; overscroll-behavior-y: contain; background: #e5edf4; color: #1b3753; }
+.manual-inventory { height: 100vh; overflow-y: auto; overscroll-behavior-y: contain; background: #e5edf4; color: #1b3753; font-size: 18px; line-height: 1.5; }
 header { display: flex; align-items: center; justify-content: space-between; padding: 14px 28px; background: #205fa9; color: white; }
-h1 { font-size: 26px; }
+h1 { font-size: 30px; }
 main { padding: 20px; }
-form { max-width: 640px; margin: 0 auto; display: grid; gap: 16px; padding: 24px; background: #f9fbfd; border: 1px solid #b7c8d7; border-radius: 16px; }
+form { max-width: 860px; margin: 0 auto; display: grid; gap: 18px; padding: 24px; background: #f9fbfd; border: 1px solid #b7c8d7; border-radius: 16px; }
 label { display: grid; gap: 6px; font-weight: 600; }
 .manual-inventory-location { min-width: 0; margin: 0; padding: 0; border: 0; }
 .manual-inventory-location legend { margin-bottom: 6px; font-weight: 600; }
-.manual-inventory-location-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 10px; }
-.manual-inventory-stock { min-width: 0; display: grid; gap: 10px; }
-.manual-inventory-stock h2 { margin: 0; font-size: 18px; }
+.manual-inventory-location-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; }
+.manual-inventory-stock { min-width: 0; display: grid; gap: 12px; }
+.manual-inventory-stock h2 { margin: 0; font-size: 24px; }
 .manual-inventory-search { display: flex; align-items: end; gap: 10px; }
-.manual-inventory-search label { flex: 1; }
+.manual-inventory-search label { flex: 1; min-width: 0; }
 .manual-inventory-table { max-height: clamp(140px, 32vh, 360px); overflow: auto; overscroll-behavior-x: contain; }
 .manual-inventory-table table { width: 100%; border-collapse: separate; border-spacing: 0; }
-.manual-inventory-table th, .manual-inventory-table td { padding: 8px; border-bottom: 1px solid #d7e2ec; text-align: left; }
+.manual-inventory-table th, .manual-inventory-table td { padding: 10px; border-bottom: 1px solid #d7e2ec; text-align: left; font-size: 18px; }
 .manual-inventory-table th { position: sticky; top: 0; background: #f9fbfd; }
 .manual-inventory-table td { overflow-wrap: anywhere; }
 .manual-inventory-table td:first-child, .manual-inventory-table td:last-child { white-space: nowrap; }
 .manual-inventory-table .is-selected { background: #e5f0ff; }
-.manual-inventory-pagination { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-input:not([type='checkbox']), select { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid #8fa7bc; border-radius: 8px; background: white; }
-.manual-inventory-confirm { display: flex; align-items: center; gap: 8px; }
-.manual-inventory-confirm input { width: 20px; height: 20px; flex-shrink: 0; }
-button { min-height: 44px; padding: 8px 18px; border: 1px solid #8fa7bc; border-radius: 8px; background: #e5edf4; color: #1b3753; cursor: pointer; }
+.manual-inventory-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+input:not([type='checkbox']), select { width: 100%; min-height: 52px; padding: 8px 12px; border: 1px solid #8fa7bc; border-radius: 8px; background: white; font-size: 18px; }
+.manual-inventory-confirm { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+.manual-inventory-confirm input { width: 24px; height: 24px; flex-shrink: 0; }
+button { min-height: 48px; padding: 8px 18px; border: 1px solid #8fa7bc; border-radius: 8px; background: #e5edf4; color: #1b3753; font-size: 18px; white-space: nowrap; cursor: pointer; }
 button[type='submit'] { justify-self: start; background: #205fa9; color: white; }
 button:disabled { opacity: .55; cursor: default; }
 .manual-inventory-error { color: #a12424; }
+@media (max-width: 520px) {
+  header { padding-inline: 16px; }
+  main { padding: 12px; }
+  form { padding: 16px; }
+  .manual-inventory-search { display: grid; }
+  .manual-inventory-search button { justify-self: start; }
+}
 </style>

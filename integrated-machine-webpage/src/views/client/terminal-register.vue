@@ -107,7 +107,7 @@
       </section>
     </main>
     <Modal :value="confirmFullscreenExit" title="退出全屏" :mask-closable="false" :closable="false"
-      :transfer="false" @on-cancel="confirmFullscreenExit = false">
+      class="registration-touch-modal" :width="760" :transfer="false" @on-cancel="confirmFullscreenExit = false">
       <p>确定退出全屏？当前注册页面和已填写的内容会保留。</p>
       <template slot="footer">
         <Button @click="confirmFullscreenExit = false">取消</Button>
@@ -142,7 +142,7 @@
       </template>
     </Modal>
     <Modal :value="!!resetTarget" title="忘记密码" :mask-closable="false" :closable="false"
-      class="registration-password-reset" :width="760" :transfer="false" @on-cancel="cancelPasswordReset">
+      class="registration-touch-modal registration-password-reset" :width="760" :transfer="false" @on-cancel="cancelPasswordReset">
       <form v-if="resetTarget" class="registration-delete-confirm" @submit.prevent="confirmPasswordReset">
         <p>为账号 <strong>{{ resetTarget.userName }}</strong> 重设登录密码。</p>
         <div v-for="field in resetPasswordFields" :key="field.key">

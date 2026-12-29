@@ -19,26 +19,26 @@
 .registration-delete-confirm { display: grid; gap: 10px; }
 .registration-delete-confirm input { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid #dce4ef; border-radius: 10px; }
 .registration-delete-confirm > div > label { display: block; margin-bottom: 4px; }
-.registration-password-reset /deep/ .ivu-modal {
+.registration-touch-modal /deep/ .ivu-modal {
   top: clamp(12px, 5vh, 48px);
   max-width: ~"calc(100% - 24px)";
   margin: 0 auto 12px;
 }
-.registration-password-reset /deep/ .ivu-modal-content {
+.registration-touch-modal /deep/ .ivu-modal-content {
   display: flex;
   flex-direction: column;
   max-height: ~"calc(100vh - clamp(12px, 5vh, 48px) - 12px)";
   border-radius: 12px;
 }
-.registration-password-reset /deep/ .ivu-modal-header,
-.registration-password-reset /deep/ .ivu-modal-footer { flex-shrink: 0; padding: 14px 20px; }
-.registration-password-reset /deep/ .ivu-modal-header-inner { height: auto; font-size: 22px; line-height: 1.4; }
-.registration-password-reset /deep/ .ivu-modal-body { min-height: 0; padding: 18px 20px; overflow-y: auto; }
+.registration-touch-modal /deep/ .ivu-modal-header,
+.registration-touch-modal /deep/ .ivu-modal-footer { flex-shrink: 0; padding: 14px 20px; }
+.registration-touch-modal /deep/ .ivu-modal-header-inner { height: auto; font-size: 22px; line-height: 1.4; }
+.registration-touch-modal /deep/ .ivu-modal-body { min-height: 0; padding: 18px 20px; overflow-y: auto; font-size: 18px; line-height: 1.6; }
 .registration-password-reset .registration-delete-confirm { gap: 14px; font-size: 18px; }
 .registration-password-reset .registration-delete-confirm input { min-height: 56px; font-size: 20px; }
-.registration-password-reset /deep/ .ivu-modal-footer .ivu-btn { min-width: 100px; min-height: 48px; font-size: 18px; }
+.registration-touch-modal /deep/ .ivu-modal-footer .ivu-btn { min-width: 100px; min-height: 48px; font-size: 18px; }
 @media (max-width: 768px) {
-  .registration-password-reset /deep/ .ivu-modal { width: ~"calc(100% - 24px)" !important; }
+  .registration-touch-modal /deep/ .ivu-modal { width: ~"calc(100% - 24px)" !important; }
 }
 .registration-bindings { padding: 18px; border-radius: 12px; background: #f2f6fc; font-size: 17px; line-height: 1.8; }
 .registration-binding-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 6px 0; }
