@@ -98,6 +98,13 @@ namespace WarehouseManagement.Checks.Aggregates
             get => this.GetProperty<bool>(nameof(HomeAtMonthlyBoundaries));
             set => this.SetProperty(nameof(HomeAtMonthlyBoundaries), value);
         }
+        /// <summary>新下达的手动计划在最后一个库位盘完后回零，已下达的旧计划沿用原策略。</summary>
+        [NotMapped]
+        public bool HomeAtPlanEnd
+        {
+            get => this.GetProperty<bool>(nameof(HomeAtPlanEnd));
+            set => this.SetProperty(nameof(HomeAtPlanEnd), value);
+        }
         /// <summary>最近已完成但未回零的扫描订单号，用于两次扫描之间关停时补回零。</summary>
         [NotMapped]
         public string LastUnhomedScanOrderCode

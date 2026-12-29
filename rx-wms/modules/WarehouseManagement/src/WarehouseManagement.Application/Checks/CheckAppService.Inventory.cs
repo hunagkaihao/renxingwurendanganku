@@ -115,6 +115,7 @@ public partial class CheckAppService : IInventoryRuleAppService
             CheckType.AreaCodeAuto => check.AreaCode,
             _ => throw new UserFriendlyException($"盘点类型 {check.CheckType} 暂未实现自动下发")
         };
+        check.HomeAtPlanEnd = true;
         int queued = await QueueInventoryAsync(check, await _cellManager.GetCellsByAreaCode(area), rule.StopGeneration);
         await uow.CompleteAsync();
         InventoryJobLog.Information("手动盘点计划已下达 | 操作人={UserName} 计划={CheckCode} 计划ID={CheckId} 区域={AreaCode} 库位数={CellCount}",
@@ -246,7 +247,7 @@ public partial class CheckAppService : IInventoryRuleAppService
 
                 await CompleteCheckCellAsync(current.Id, result.Flag, result.Remark,
                     actual.Status == WcsTasks.WcsCheckCellStatus.Scanned ? actual.PlateCode : string.Empty);
-                if (check.HomeAtMonthlyBoundaries)
+                if (returnHomeAfterScan.HasValue)
                 {
                     check.LastUnhomedScanOrderCode = needsHome && !stopping ? orderCode : null;
                     await _checkManagement.UpdateAsync(check, true);
@@ -285,9 +286,12 @@ public partial class CheckAppService : IInventoryRuleAppService
     private static bool IsInventoryOrderEnded(WcsTaskStatus? status) =>
         status is WcsTaskStatus.Completed or WcsTaskStatus.Canceled or WcsTaskStatus.ForceCompleted;
 
-    /// <summary>在第 13、25 列左面的最后一个计划库位扫描后回零；物理面号 1 为左面。</summary>
+    /// <summary>手动计划最后一位回零；月度计划在第 13、25 列左面的最后一个计划库位回零。</summary>
     private bool? GetInventoryScanHomeFlag(Check check, StockTask current, IEnumerable<StockTask> pending)
     {
+        if (check.HomeAtPlanEnd)
+            return !pending.Any();
+
         if (!check.HomeAtMonthlyBoundaries)
             return null;
 
