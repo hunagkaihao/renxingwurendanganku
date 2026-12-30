@@ -54,11 +54,11 @@
             <table>
               <thead><tr><th scope="col">库位</th><th scope="col">样品名称</th><th scope="col">实物条码</th><th scope="col">操作</th></tr></thead>
               <tbody>
-                <tr v-for="cell in inventory" :key="cell.id" :class="{ 'is-selected': selectedStock && selectedStock.id === cell.id }">
+                <tr v-for="cell in inventory" :key="cell.id" :class="{ 'is-selected': isStockSelected(cell) }">
                   <td>{{ cell.cellCode }}</td><td>{{ cell.sampleName || '—' }}</td><td>{{ cell.materialBarcode }}</td>
                   <td><button type="button" :disabled="saving || !canSelectStock(cell)" @click="selectStock(cell)"
-                    :aria-pressed="!!selectedStock && selectedStock.id === cell.id">
-                    {{ selectedStock && selectedStock.id === cell.id ? '已选择' : (canSelectStock(cell) ? '选择库位' : '不可补录') }}
+                    :aria-pressed="isStockSelected(cell)">
+                    {{ isStockSelected(cell) ? '已选择' : (canSelectStock(cell) ? '选择库位' : '不可补录') }}
                   </button></td>
                 </tr>
               </tbody>
@@ -71,16 +71,27 @@
             <button type="button" :disabled="saving || inventoryLoading || inventoryPage >= inventoryPageCount"
               @click="loadInventory(inventoryPage + 1)">下一页</button>
           </nav>
-          <p v-if="selectedStock" role="status">已选库位 {{ cellCode }} · 实物条码 {{ barcode }}</p>
+          <template v-if="selectedStocks.length">
+            <p role="status">已选 {{ selectedStocks.length }} 条</p>
+            <ul class="manual-inventory-selection" aria-label="已选出库样品">
+              <li v-for="cell in selectedStocks" :key="cell.id">
+                <span>{{ cell.cellCode }} · {{ cell.materialBarcode }}</span>
+                <button type="button" :disabled="saving || inventoryLoading"
+                  :aria-label="'取消选择库位 ' + cell.cellCode" @click="selectStock(cell)">取消选择</button>
+              </li>
+            </ul>
+          </template>
         </section>
-        <label class="manual-inventory-confirm">
-          <input v-model="confirmed" type="checkbox" :disabled="saving || !cellCode" />
-          我已核对实物，并确认样品已{{ direction === 'in' ? '放入该库位' : '从该库位取走' }}。
-        </label>
+        <div class="manual-inventory-actions">
+          <label class="manual-inventory-confirm">
+            <input v-model="confirmed" type="checkbox" :disabled="saving || !hasSelection" />
+            <span>{{ direction === 'in' ? '我已核对实物，并确认样品已放入该库位。' : '我已核对实物，并确认所选样品均已从对应库位取走。' }}</span>
+          </label>
+          <button type="submit" :disabled="!canSubmit">
+            {{ saving ? '正在提交…' : '确认补录' }}
+          </button>
+        </div>
         <p>请使用已在 WMS 登记的物料条码。补录会直接更新库存。</p>
-        <button type="submit" :disabled="!canSubmit">
-          {{ saving ? '正在提交…' : '确认补录' }}
-        </button>
         <p v-if="message" role="status">{{ message }}</p>
         <p v-if="error" class="manual-inventory-error" role="alert">{{ error }}</p>
       </form>
@@ -122,8 +133,8 @@ export default class ManualInventory extends AbpBase {
   inventoryTotal = 0;
   inventoryLoading = false;
   inventoryError = '';
-  /** 选中的库存行同时提供实际库位码和条码。 */
-  selectedStock: SampleCell | null = null;
+  /** 跨页和查询保留已选库存行及其实际库位码、实物条码。 */
+  selectedStocks: SampleCell[] = [];
   /** 确认当前填写的信息对应已经完成的人工实物操作。 */
   confirmed = false;
   /** 保存期间锁定表单，避免重复提交。 */
@@ -149,16 +160,20 @@ export default class ManualInventory extends AbpBase {
   /** 页数使用库存接口的每页 10 条和当前查询总数计算。 */
   get inventoryPageCount() { return Math.ceil(this.inventoryTotal / 10); }
 
-  /** 使用选中库存行或库位下拉框对应的 WMS 原始编码。 */
+  /** 补录入库使用库位下拉框对应的 WMS 原始编码。 */
   get cellCode() {
-    return this.direction === 'out' ? (this.selectedStock ? this.selectedStock.cellCode : '')
-      : selectedRackCode(this.availableLocations, this.locationParts);
+    return selectedRackCode(this.availableLocations, this.locationParts);
+  }
+
+  /** 入库需要完整库位，出库需要至少选中一条在库记录。 */
+  get hasSelection() {
+    return this.direction === 'out' ? this.selectedStocks.length > 0 : !!this.cellCode;
   }
 
   /** 仅允许提交已确认的有效条码及库位。 */
   get canSubmit() {
     return this.authorized && !this.saving && !this.locationsLoading && !this.inventoryLoading &&
-      this.confirmed && !!this.barcode && !!this.cellCode;
+      this.confirmed && this.hasSelection && (this.direction === 'out' || !!this.barcode);
   }
 
   /** 进入页面后从来源路由读取默认方向，再加载库位。 */
@@ -183,15 +198,13 @@ export default class ManualInventory extends AbpBase {
     return this.loadInventory(1);
   }
 
-  /** 加载在库样品；翻页或查询后要求重新选择并确认实物。 */
+  /** 加载当前页库存，保留操作员已选的样品。 */
   async loadInventory(page: number) {
     if (!this.authorized || this.inventoryLoading) return;
     this.inventoryLoading = true;
     this.inventoryError = '';
     this.inventory = [];
     this.inventoryTotal = 0;
-    this.resetLocation();
-    if (this.direction === 'out') this.barcode = '';
     try {
       const result = await readSampleInventory(this.inventoryQuery, page);
       this.inventory = result.items;
@@ -210,11 +223,21 @@ export default class ManualInventory extends AbpBase {
       cell.cellStatus === 'Have' && !!cell.cellCode && !!sampleBarcode(cell.materialBarcode);
   }
 
-  /** 以同一库存记录填充实物条码和库位，并要求重新核对。 */
+  /** 判断该库位是否属于当前出库选择。 */
+  isStockSelected(cell: SampleCell) {
+    return this.selectedStocks.some(selected => selected.id === cell.id);
+  }
+
+  /** 切换库存行的选中状态，选择范围变动后重新核对实物。 */
   selectStock(cell: SampleCell) {
-    if (this.direction !== 'out' || this.saving || this.inventoryLoading || !this.canSelectStock(cell)) return;
-    this.selectedStock = cell;
-    this.barcode = sampleBarcode(cell.materialBarcode);
+    if (this.direction !== 'out' || this.saving || this.inventoryLoading) return;
+    if (this.isStockSelected(cell)) {
+      this.selectedStocks = this.selectedStocks.filter(selected => selected.id !== cell.id);
+    } else if (this.canSelectStock(cell)) {
+      this.selectedStocks.push(cell);
+    } else {
+      return;
+    }
     this.confirmed = false;
   }
 
@@ -236,7 +259,7 @@ export default class ManualInventory extends AbpBase {
   /** 切换补录方向或完成补录后重置库位和实物确认。 */
   resetLocation() {
     this.locationParts = ['', '', '', '', ''];
-    this.selectedStock = null;
+    this.selectedStocks = [];
     this.confirmed = false;
   }
 
@@ -261,12 +284,15 @@ export default class ManualInventory extends AbpBase {
     this.message = '';
     this.error = '';
     try {
-      await adjustManualInventory(this.barcode, this.cellCode, this.direction === 'in');
-      this.message = `${this.barcode} 已${this.direction === 'in' ? '补录入库至' : '补录出库，原库位为'} ${this.cellCode}。`;
+      if (this.direction === 'out') {
+        await this.submitStockOut();
+        return;
+      }
+      await adjustManualInventory(this.barcode, this.cellCode, true);
+      this.message = `${this.barcode} 已补录入库至 ${this.cellCode}。`;
       this.barcode = '';
       this.resetLocation();
-      if (this.direction === 'out') await this.loadInventory(1);
-      else await this.loadLocations();
+      await this.loadLocations();
     } catch (error) {
       const status = error.response ? error.response.status : 0;
       this.error = status === 401 || status === 403 ? '当前会话无补录权限，请使用管理员账号重新登录。'
@@ -274,6 +300,43 @@ export default class ManualInventory extends AbpBase {
     } finally {
       this.saving = false;
     }
+  }
+
+  /** 逐条使用单库位补录接口，保留明确失败和未提交的记录供操作员处理。 */
+  async submitStockOut() {
+    const processed = new Set<number>();
+    const failures: string[] = [];
+    let succeeded = 0;
+    let attempted = 0;
+    for (const cell of this.selectedStocks) {
+      attempted++;
+      try {
+        await adjustManualInventory(cell.materialBarcode, cell.cellCode, false);
+        processed.add(cell.id);
+        succeeded++;
+      } catch (error) {
+        const status = error.response ? error.response.status : 0;
+        if (status === 401 || status === 403) {
+          const body = error.response.data;
+          const detail = (body && body.error && body.error.message) || '当前会话无补录权限，请使用管理员账号重新登录。';
+          failures.push(`${cell.cellCode} · ${cell.materialBarcode}：${detail}`);
+          break;
+        }
+        if (!status || status >= 500) {
+          processed.add(cell.id);
+          failures.push(`${cell.cellCode} · ${cell.materialBarcode}：补录结果未确认，请核对库存后再决定是否重试。`);
+          break;
+        }
+        failures.push(`${cell.cellCode} · ${cell.materialBarcode}：${sampleWorkflowError(error)}`);
+      }
+    }
+    const pending = this.selectedStocks.length - attempted;
+    if (pending) failures.push(`还有 ${pending} 条未提交，已保留所选记录。`);
+    this.selectedStocks = this.selectedStocks.filter(cell => !processed.has(cell.id));
+    this.confirmed = false;
+    if (succeeded) this.message = `已补录出库 ${succeeded} 条。`;
+    if (failures.length) this.error = failures.join('\n');
+    if (processed.size) await this.loadInventory(1);
   }
 }
 </script>
@@ -300,13 +363,17 @@ label { display: grid; gap: 6px; font-weight: 600; }
 .manual-inventory-table td:first-child, .manual-inventory-table td:last-child { white-space: nowrap; }
 .manual-inventory-table .is-selected { background: #e5f0ff; }
 .manual-inventory-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.manual-inventory-selection { max-height: 180px; overflow-y: auto; list-style: none; margin: 0; padding: 0; }
+.manual-inventory-selection li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid #d7e2ec; }
+.manual-inventory-selection span { min-width: 0; overflow-wrap: anywhere; }
 input:not([type='checkbox']), select { width: 100%; min-height: 52px; padding: 8px 12px; border: 1px solid #8fa7bc; border-radius: 8px; background: white; font-size: 18px; }
+.manual-inventory-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .manual-inventory-confirm { display: flex; align-items: center; gap: 10px; min-height: 48px; }
 .manual-inventory-confirm input { width: 24px; height: 24px; flex-shrink: 0; }
 button { min-height: 48px; padding: 8px 18px; border: 1px solid #8fa7bc; border-radius: 8px; background: #e5edf4; color: #1b3753; font-size: 18px; white-space: nowrap; cursor: pointer; }
-button[type='submit'] { justify-self: start; background: #205fa9; color: white; }
+button[type='submit'] { flex-shrink: 0; background: #205fa9; color: white; }
 button:disabled { opacity: .55; cursor: default; }
-.manual-inventory-error { color: #a12424; }
+.manual-inventory-error { color: #a12424; white-space: pre-line; overflow-wrap: anywhere; }
 @media (max-width: 520px) {
   header { padding-inline: 16px; }
   main { padding: 12px; }
