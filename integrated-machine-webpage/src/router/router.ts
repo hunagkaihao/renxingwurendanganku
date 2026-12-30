@@ -181,6 +181,13 @@ const manualInventory = {
     meta: { title: '物料补录' },
     component: () => import('../views/business/manual-inventory.vue')
 };
+// 留样和取样共用的管理员手动开柜门页面。
+const manualCabinetDoor = {
+    path: '/manual-cabinet-door',
+    name: 'manual-cabinet-door',
+    meta: { title: '手动开柜门' },
+    component: () => import('../views/business/manual-cabinet-door.vue')
+};
 export const checktask = {
     path: '/checktask',
     name: 'checktask',
@@ -274,6 +281,7 @@ export const routers = [
     batin,
     userregister,
     manualInventory,
+    manualCabinetDoor,
     inventoryRule,
     checktask,
     ...appRouters,

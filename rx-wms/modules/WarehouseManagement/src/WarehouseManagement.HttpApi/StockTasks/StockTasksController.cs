@@ -242,6 +242,13 @@ namespace WarehouseManagement.StockTasks
         [HttpPost("sampleOut/reopenDoor")]
         public Task ReopenSampleOutDoorAsync(int taskId, string doorCode) =>
             _stockTaskAppService.ReopenSampleOutDoorAsync(taskId, doorCode);
+
+        /// <summary>管理员手动打开指定的柜门。</summary>
+        [Authorize]
+        [HttpPost("manualCabinetDoor/open")]
+        public Task OpenCabinetDoorManuallyAsync(string doorCode) =>
+            _stockTaskAppService.OpenCabinetDoorManuallyAsync(doorCode);
+
         [HttpPost("taskAssign")]
         [SwaggerOperation(summary: "一体机任务自动分配", Tags = new[] { "StockTasks" })]
         public async Task TaskAssign(int stockId)

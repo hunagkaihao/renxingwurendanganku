@@ -45,7 +45,7 @@ router.beforeEach((to, from, next) => {
         if (Util.abp.auth.getToken() && session && isTerminalAdmin(session.user)) next();
         else next({ name: 'terminal-login', query: { next: to.name }, replace: true });
     }
-    else if (to.name === 'manual-inventory') {
+    else if (to.name === 'manual-inventory' || to.name === 'manual-cabinet-door') {
         const session = router.app && router.app.$store && router.app.$store.state.session;
         if (Util.abp.auth.getToken() && session && isTerminalAdmin(session.user)) next();
         else next({ name: 'client', replace: true });

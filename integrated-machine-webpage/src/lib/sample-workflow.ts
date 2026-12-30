@@ -320,6 +320,12 @@ export async function reopenSampleOutDoor(taskId: number, doorCode: string, canc
     await Ajax.post('/api/StockTasks/sampleOut/reopenDoor?' + query.toString(), {}, requestConfig(cancelToken));
 }
 
+/** 提交管理员选中的实体门号，由 WMS 授权后直接调用 WCS 手动开锁。 */
+export async function openCabinetDoorManually(doorCode: string): Promise<void> {
+    const query = new URLSearchParams({ doorCode });
+    await Ajax.post('/api/StockTasks/manualCabinetDoor/open?' + query.toString(), {}, requestConfig());
+}
+
 /** 提交实物已放入或取走的密集架库存补录，保留完整条码。 */
 export async function adjustManualInventory(barcode: string, cellCode: string, isStockIn: boolean): Promise<void> {
     const materialBarcode = sampleBarcode(barcode);

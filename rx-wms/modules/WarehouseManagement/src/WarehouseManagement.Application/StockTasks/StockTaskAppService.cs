@@ -1499,7 +1499,7 @@ namespace WarehouseManagement.StockTasks
                 throw new UserFriendlyException("柜门对应的任务已变更，请重新选择柜门");
 
             await EnsureSampleOutDoorClosedWithMaterialAsync(doorCode);
-            var result = await _wcsApiManager.ReopenSampleOutDoorAsync(doorCode);
+            var result = await _wcsApiManager.OpenCabinetDoorManuallyAsync(doorCode);
             if (result?.Success != true)
                 throw new UserFriendlyException(result?.Message ?? "WCS 未确认柜门开锁请求");
 
@@ -1508,13 +1508,41 @@ namespace WarehouseManagement.StockTasks
                 JobLogUserName, taskId, task.MaterialBoxBarcode, doorCode);
         }
 
-        /// <summary>确认柜门空闲，且最近一次相关业务是正常完成并把样品送至该门的取样任务。</summary>
-        private async Task<StockTask> FindSampleOutDoorReopenTaskAsync(string doorCode)
+        /// <summary>管理员对空闲且已关闭的实体柜门直接请求 WCS 开锁。</summary>
+        [Authorize]
+        [UnitOfWork(IsDisabled = true)]
+        public virtual async Task OpenCabinetDoorManuallyAsync(string doorCode)
+        {
+            if (!CurrentUser.IsAuthenticated || !CurrentUser.IsInRole("admin"))
+                throw new AbpAuthorizationException("当前登录账号没有手动开柜门权限。");
+
+            using var unit = _unitOfWorkManager.Begin(requiresNew: true, isTransactional: true,
+                isolationLevel: System.Data.IsolationLevel.Serializable);
+            var door = await FindAvailableCabinetDoorAsync(doorCode);
+            if (door.WarehouseId != 1)
+                throw new UserFriendlyException("柜门不属于当前仓库");
+
+            var signals = await _wcsApiManager.ReadDepositDoorAsync(doorCode);
+            if (signals?.Success != true || !signals.DoorState.HasValue)
+                throw new UserFriendlyException("无法确认柜门状态，请检查 WCS 和现场信号");
+            if (!signals.DoorState.Value)
+                throw new UserFriendlyException("柜门未关闭，无需再次开锁");
+
+            var result = await _wcsApiManager.OpenCabinetDoorManuallyAsync(doorCode);
+            if (result?.Success != true)
+                throw new UserFriendlyException(result?.Message ?? "WCS 未确认柜门开锁请求");
+
+            await unit.CompleteAsync();
+            JobLog.Information("手动柜门开锁已下发 | 操作人={UserName} 柜门={DoorCode}", JobLogUserName, doorCode);
+        }
+
+        /// <summary>校验实体门号、设备控制模式、柜门可用状态及 WMS 活动任务占用。</summary>
+        private async Task<Cell> FindAvailableCabinetDoorAsync(string doorCode)
         {
             if (!_wcsApiManager.WCSEnable || _wcsApiManager.WCSSimulation)
                 throw new UserFriendlyException("当前 WMS 模式无法操作实际柜门");
             if (!WcsDoorLayout.Contains(doorCode))
-                throw new UserFriendlyException("请选择有效的取样柜门");
+                throw new UserFriendlyException("请选择有效的柜门");
 
             var door = await _cellRepository.FindByCodeAsync(doorCode);
             if (door?.CellCode != doorCode || door.CellType != CellType.Station || door.RunStatus != CellRunStatus.Enable)
@@ -1527,6 +1555,14 @@ namespace WarehouseManagement.StockTasks
                 task.TaskStatus != TaskStatus.ExceptionComplete && task.TaskStatus != TaskStatus.LogicFinish)))
                 throw new UserFriendlyException("柜门正在被其他任务使用");
 
+            return door;
+        }
+
+        /// <summary>确认柜门空闲，且最近一次相关业务是正常完成并把样品送至该门的取样任务。</summary>
+        private async Task<StockTask> FindSampleOutDoorReopenTaskAsync(string doorCode)
+        {
+            var door = await FindAvailableCabinetDoorAsync(doorCode);
+            var tasks = await _stockTaskRepository.GetQueryableAsync();
             using var history = LazyServiceProvider.LazyGetRequiredService<IDataFilter>().Disable<ISoftDelete>();
             var latest = await AsyncExecuter.FirstOrDefaultAsync(tasks.Where(task =>
                     (task.StartCellId == door.Id || task.EndCellId == door.Id) && task.TaskStatus != TaskStatus.Cancel)

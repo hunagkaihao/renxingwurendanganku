@@ -4,6 +4,8 @@
       <h1>{{ operation }}</h1>
       <div>
         <span>{{ userName }}</span>
+        <button v-if="canAdjustInventory" type="button" :disabled="wmsOnly || submitting || doorPending"
+          @click="openManualCabinetDoor">开柜门</button>
         <button v-if="canAdjustInventory" type="button" :disabled="submitting || doorPending" @click="openManualInventory">物料补录</button>
         <button type="button" @click="returnHome">返回首页</button>
       </div>
@@ -382,7 +384,7 @@ export default class SampleWorkflow extends AbpBase {
   /** 已登录会话的可读账号。 */
   get userName() { return this.$store.state.session.user ? this.$store.state.session.user.userName : ''; }
 
-  /** 只在持有管理员会话的终端显示库存补录入口。 */
+  /** 只在持有管理员会话的终端显示管理入口。 */
   get canAdjustInventory() {
     return !!Util.abp.auth.getToken() && isTerminalAdmin(this.$store.state.session.user);
   }
@@ -391,6 +393,11 @@ export default class SampleWorkflow extends AbpBase {
   openManualInventory() {
     if (!this.canAdjustInventory || this.submitting || this.doorPending) return;
     this.$router.push({ name: 'manual-inventory', query: { from: this.$route.name, direction: this.direction } });
+  }
+  /** 打开管理员开柜门页，返回时回到当前留样或取样流程。 */
+  openManualCabinetDoor() {
+    if (!this.canAdjustInventory || this.wmsOnly || this.submitting || this.doorPending) return;
+    this.$router.push({ name: 'manual-cabinet-door', query: { from: this.$route.name } });
   }
   /** 仅从实际任务集合取得当前任务。 */
   get selectedTask(): SampleTask | null { return this.tasks.find(task => task.id === this.selectedTaskId) || null; }
